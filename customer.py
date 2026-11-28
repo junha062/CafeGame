@@ -1,0 +1,519 @@
+import os
+import random
+import tkinter as tk
+
+try:
+    from PIL import Image, ImageTk
+    HAS_PIL = True
+except ImportError:
+    HAS_PIL = False
+    print("[안내] Pillow 설치 필요: python -m pip install pillow")
+
+DEFAULT_MENUS = ["아이스아메리카노", "카페라떼", "스무디", "에이드", "밀크티"]
+
+
+# =========================================================
+# 0. 이미지 로드 도우미 함수
+# =========================================================
+def load_transparent_image(file_path, size=(190, 230)):
+    if not HAS_PIL:
+        return None
+    if not os.path.exists(file_path):
+        alt_path = file_path[:-4] + ".png" if file_path.endswith(".PNG") else file_path[:-4] + ".PNG"
+        if os.path.exists(alt_path):
+            file_path = alt_path
+        else:
+            return None
+    img = Image.open(file_path).convert("RGBA")
+    img = img.resize(size, Image.Resampling.NEAREST)
+    datas = img.getdata()
+    new_data = [
+        (255, 255, 255, 0) if (r > 240 and g > 240 and b > 240) else (r, g, b, a)
+        for (r, g, b, a) in datas
+    ]
+    img.putdata(new_data)
+    return ImageTk.PhotoImage(img)
+
+
+def load_bg_image(file_path, size=(800, 380)):
+    if not HAS_PIL:
+        return None
+    if not os.path.exists(file_path):
+        alt_path = file_path[:-4] + ".PNG" if file_path.endswith(".png") else file_path[:-4] + ".png"
+        if os.path.exists(alt_path):
+            file_path = alt_path
+        else:
+            return None
+    img = Image.open(file_path).convert("RGBA")
+    img = img.resize(size, Image.Resampling.LANCZOS)
+    return ImageTk.PhotoImage(img)
+
+
+# =========================================================
+# 1. 주문 클래스 (Order)
+# =========================================================
+class Order:
+    def __init__(self, menu_list=None, last_menu=None):
+        menus = menu_list if menu_list else DEFAULT_MENUS
+        if last_menu and len(menus) > 1:
+            candidates = [m for m in menus if m != last_menu]
+            self.menu_name = random.choice(candidates)
+        else:
+            self.menu_name = random.choice(menus)
+
+    def check_order(self, player_drink):
+        return self.menu_name == player_drink
+
+
+# =========================================================
+# 2. 손님 클래스 (Customer)
+# =========================================================
+class Customer:
+    def __init__(self, customer_type, image, menu_list=None, last_menu=None, max_patience=30.0):
+        self.customer_type = customer_type
+        self.image = image
+        self.order = Order(menu_list, last_menu)
+
+        self.max_patience = max_patience
+        self.patience = max_patience
+        self.status = "waiting"  # waiting / reacting / success / fail
+        self.reaction_text = ""
+        self.reaction_is_good = True
+
+    def update_patience(self, dt=0.1, is_bonus_time=False):
+        if self.status != "waiting" or is_bonus_time:
+            return self.status
+        self.patience -= dt
+        if self.patience <= 0:
+            self.patience = 0
+            self.status = "fail"
+        return self.status
+
+    def get_patience_ratio(self):
+        return self.patience / self.max_patience
+
+    def get_reward_amount(self):
+        """남은 시간 구간별 보상 계산: 30~20초(3000원), 20~10초(2000원), 10~0초(1000원), 초과(0원)"""
+        if self.patience >= 20.0:
+            return 3000
+        elif self.patience >= 10.0:
+            return 2000
+        elif self.patience > 0.0:
+            return 1000
+        else:
+            return 0
+
+
+# =========================================================
+# 3. 손님 & 주문 매니저 (CustomerManager)
+# =========================================================
+class CustomerManager:
+    def __init__(self, canvas, bg_images, customer_images, on_bubble_click_callback,
+                 on_money_change_callback=None, cust_pos=(260, 275), bubble_offset=(185, -80)):
+        self.canvas = canvas
+        self.bg_images = bg_images
+        self.customer_images = customer_images
+        self.on_bubble_click = on_bubble_click_callback
+        self.on_money_change = on_money_change_callback
+
+        self.cust_x, self.cust_y = cust_pos
+        self.bubble_x = self.cust_x + bubble_offset[0]
+        self.bubble_y = self.cust_y + bubble_offset[1]
+
+        self.cafe_level = 1
+        self.bg_item_id = None
+
+        # 보유 자금 관리
+        self.money = 0
+
+        self.current_customer = None
+        self.last_ordered_menu = None
+        self.spawn_timer = 0.0
+        self.reaction_timer = 0.0
+
+        self.combo = 0
+        self.bonus_time_left = 0.0
+        self.is_peak_time = False
+
+        self.ui_ids = []
+        self.patience_bar_id = None
+        self.timer_text_id = None
+        self.bonus_banner_ids = []
+
+        self.draw_background()
+
+    def add_money(self, amount: int):
+        self.money += amount
+        if self.on_money_change:
+            self.on_money_change(self.money)
+
+    def draw_background(self):
+        idx = min(max(self.cafe_level - 1, 0), len(self.bg_images) - 1)
+        bg_img = self.bg_images[idx]
+        if self.bg_item_id:
+            self.canvas.delete(self.bg_item_id)
+        if bg_img:
+            self.bg_item_id = self.canvas.create_image(400, 190, image=bg_img, tags="bg")
+            self.canvas.tag_lower("bg")
+
+    def set_cafe_level(self, level: int):
+        self.cafe_level = level
+        self.draw_background()
+
+    @property
+    def is_bonus_time(self):
+        return self.bonus_time_left > 0
+
+    def activate_bonus_time(self, duration=10.0):
+        self.bonus_time_left = duration
+        self.draw_bonus_banner()
+
+    def draw_bonus_banner(self):
+        for bid in self.bonus_banner_ids:
+            self.canvas.delete(bid)
+        self.bonus_banner_ids.clear()
+        if not self.is_bonus_time:
+            return
+        bg = self.canvas.create_rectangle(235, 10, 685, 46, fill="#FF6B00", outline="#FFE600", width=2)
+        txt = self.canvas.create_text(
+            460, 28,
+            text=f"🔥 BONUS TIME ({self.bonus_time_left:.1f}초) 수익 2배!",
+            font=("맑은 고딕", 11, "bold"), fill="white"
+        )
+        self.bonus_banner_ids.extend([bg, txt])
+
+    def spawn_customer(self, unlocked_menus=None):
+        menus = unlocked_menus if unlocked_menus else DEFAULT_MENUS
+        name, img = random.choice(list(self.customer_images.items()))
+        patience = 30.0
+        self.current_customer = Customer(name, img, menus, self.last_ordered_menu, patience)
+        self.last_ordered_menu = self.current_customer.order.menu_name
+        self.draw_customer_ui()
+
+    def draw_customer_ui(self):
+        self.clear_ui()
+        if not self.current_customer:
+            return
+
+        # 1. 손님 캐릭터
+        if self.current_customer.image:
+            c_id = self.canvas.create_image(self.cust_x, self.cust_y, image=self.current_customer.image)
+            self.ui_ids.append(c_id)
+        else:
+            head = self.canvas.create_oval(self.cust_x - 45, self.cust_y - 90, self.cust_x + 45, self.cust_y, fill="#FFD1A4")
+            body = self.canvas.create_rectangle(self.cust_x - 60, self.cust_y, self.cust_x + 60, self.cust_y + 105, fill="#6C9BCF")
+            self.ui_ids.extend([head, body])
+
+        self.canvas.tag_raise("counter_rect")
+
+        bx, by = self.bubble_x, self.bubble_y
+        w, h = 135, 45
+        bubble_points = [
+            bx - w, by - h, bx + w, by - h, bx + w, by + h,
+            bx - 30, by + h, bx - 65, by + h + 25, bx - 50, by + h, bx - w, by + h
+        ]
+
+        if self.current_customer.status == "waiting":
+            bg_id = self.canvas.create_polygon(bubble_points, fill="white", outline="#4A3525", width=3, tags="order_bubble")
+            txt_id = self.canvas.create_text(
+                bx, by - 8,
+                text=f"☕ {self.current_customer.order.menu_name} 주세요!",
+                font=("맑은 고딕", 12, "bold"), fill="#2B1B12", tags="order_bubble"
+            )
+            sub_txt_id = self.canvas.create_text(
+                bx, by + 16,
+                text="[클릭해서 음료 제조하러 가기]",
+                font=("맑은 고딕", 9, "bold"), fill="#D9534F", tags="order_bubble"
+            )
+
+            timer_bg = self.canvas.create_rectangle(bx - 105, by - h - 26, bx + 125, by - h - 4, fill="white", outline="#4A3525", width=2)
+            bar_bg = self.canvas.create_rectangle(bx - 100, by - h - 22, bx + 45, by - h - 8, fill="#DDDDDD", outline="#4A3525")
+            self.patience_bar_id = self.canvas.create_rectangle(bx - 100, by - h - 22, bx + 45, by - h - 8, fill="#5CB85C", outline="")
+            self.timer_text_id = self.canvas.create_text(
+                bx + 82, by - h - 15,
+                text=f"⏱ {self.current_customer.patience:.1f}초",
+                font=("맑은 고딕", 10, "bold"), fill="#2B1B12"
+            )
+            self.ui_ids.extend([
+                bg_id, txt_id, sub_txt_id,
+                timer_bg, bar_bg, self.patience_bar_id, self.timer_text_id
+            ])
+
+            self.canvas.tag_bind("order_bubble", "<Button-1>", self._handle_bubble_click)
+            self.canvas.tag_bind("order_bubble", "<Enter>", lambda e: self.canvas.config(cursor="hand2"))
+            self.canvas.tag_bind("order_bubble", "<Leave>", lambda e: self.canvas.config(cursor=""))
+
+        elif self.current_customer.status == "reacting":
+            is_happy = self.current_customer.reaction_is_good
+            bg_color = "#E8F8F5" if is_happy else "#FDEDEC"
+            border_color = "#1ABC9C" if is_happy else "#E74C3C"
+
+            bg_id = self.canvas.create_polygon(bubble_points, fill=bg_color, outline=border_color, width=3)
+            txt_id = self.canvas.create_text(
+                bx, by,
+                text=self.current_customer.reaction_text,
+                font=("맑은 고딕", 11, "bold"), fill="#2B1B12", justify="center"
+            )
+            self.ui_ids.extend([bg_id, txt_id])
+
+    def _handle_bubble_click(self, event):
+        if self.current_customer and self.current_customer.status == "waiting" and self.on_bubble_click:
+            self.on_bubble_click(self.current_customer.order.menu_name)
+
+    def update_timer_ui(self):
+        if not self.current_customer or self.current_customer.status != "waiting" or not self.patience_bar_id:
+            return
+        ratio = self.current_customer.get_patience_ratio()
+        bx, by = self.bubble_x, self.bubble_y
+        h = 45
+        new_x2 = (bx - 100) + (145 * ratio)
+        self.canvas.coords(self.patience_bar_id, bx - 100, by - h - 22, new_x2, by - h - 8)
+
+        if self.is_bonus_time:
+            self.canvas.itemconfig(self.patience_bar_id, fill="#FF9800")
+            self.canvas.itemconfig(self.timer_text_id, text="⏸ 정지!", fill="#FF6B00")
+        else:
+            color = "#D9534F" if self.current_customer.patience < 10.0 else ("#F0AD4E" if self.current_customer.patience < 20.0 else "#5CB85C")
+            self.canvas.itemconfig(self.patience_bar_id, fill=color)
+            self.canvas.itemconfig(
+                self.timer_text_id,
+                text=f"⏱ {self.current_customer.patience:.1f}초",
+                fill="#D9534F" if self.current_customer.patience < 10.0 else "#2B1B12"
+            )
+
+    def clear_ui(self):
+        self.canvas.config(cursor="")
+        for uid in self.ui_ids:
+            self.canvas.delete(uid)
+        self.ui_ids.clear()
+        self.patience_bar_id = None
+        self.timer_text_id = None
+
+    def serve_drink(self, player_drink):
+        if not self.current_customer or self.current_customer.status != "waiting":
+            return None
+
+        is_correct = self.current_customer.order.check_order(player_drink)
+        if is_correct:
+            self.combo += 1
+            reward = self.current_customer.get_reward_amount()
+            multiplier = 2 if self.is_bonus_time else 1
+            earned = reward * multiplier
+
+            if self.combo >= 3 and not self.is_bonus_time:
+                self.activate_bonus_time(duration=10.0)
+
+            self.add_money(earned)
+
+            bonus_tag = " (🔥보너스 2배!)" if multiplier == 2 else ""
+            self.current_customer.status = "reacting"
+            self.current_customer.reaction_is_good = True
+            self.current_customer.reaction_text = (
+                f"감사합니다! 😊 ({self.combo}콤보)\n"
+                f"💰 +{earned:,}원 획득!{bonus_tag}"
+            )
+            self.reaction_timer = 1.0
+
+            result = {
+                "success": True,
+                "menu": player_drink,
+                "earned": earned,
+                "total_money": self.money,
+                "combo": self.combo,
+                "bonus_time": self.is_bonus_time
+            }
+        else:
+            self.combo = 0
+            self.current_customer.status = "reacting"
+            self.current_customer.reaction_is_good = False
+            self.current_customer.reaction_text = "제가 시킨 건 이게 아닌데요! 😠\n(0원)"
+            self.reaction_timer = 1.0
+
+            result = {"success": False, "reason": "wrong_drink", "earned": 0, "combo": 0, "bonus_time": False}
+
+        self.draw_customer_ui()
+        return result
+
+    def update(self, unlocked_menus=None, dt=0.1):
+        if self.is_bonus_time:
+            self.bonus_time_left -= dt
+            if self.bonus_time_left <= 0:
+                self.bonus_time_left = 0
+                self.combo = 0
+            self.draw_bonus_banner()
+
+        if self.current_customer:
+            if self.current_customer.status == "reacting":
+                self.reaction_timer -= dt
+                if self.reaction_timer <= 0:
+                    self.spawn_customer(unlocked_menus)
+                return None
+
+            status = self.current_customer.update_patience(dt, is_bonus_time=self.is_bonus_time)
+            if status == "fail":
+                self.combo = 0
+                self.current_customer.status = "reacting"
+                self.current_customer.reaction_is_good = False
+                self.current_customer.reaction_text = "시간 초과! 안 사요! 💢 (0원)"
+                self.reaction_timer = 1.0
+                self.draw_customer_ui()
+                return {"success": False, "reason": "timeout", "earned": 0, "combo": 0, "bonus_time": False}
+            else:
+                self.update_timer_ui()
+                return None
+        else:
+            self.spawn_timer -= dt
+            if self.spawn_timer <= 0:
+                self.spawn_customer(unlocked_menus)
+            return None
+
+
+# =========================================================
+# 4. 메인 실행부
+# =========================================================
+if __name__ == "__main__":
+    root = tk.Tk()
+    root.title("카페 타이쿤 - 손님 및 주문 시스템")
+    root.geometry("800x500")
+    root.resizable(False, False)
+
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+
+    bg_images = [
+        load_bg_image(os.path.join(base_dir, "배경.png"), size=(800, 380)),
+        load_bg_image(os.path.join(base_dir, "배경이미지2.png"), size=(800, 380)),
+        load_bg_image(os.path.join(base_dir, "배경이미지3.png"), size=(800, 380)),
+    ]
+
+    customer_imgs = {
+        "화가": load_transparent_image(os.path.join(base_dir, "화가.PNG"), size=(190, 230)),
+        "할아버지": load_transparent_image(os.path.join(base_dir, "할아버지.PNG"), size=(190, 230)),
+        "학생": load_transparent_image(os.path.join(base_dir, "학생.PNG"), size=(190, 230)),
+        "직장인": load_transparent_image(os.path.join(base_dir, "직장인.PNG"), size=(190, 230)),
+    }
+
+    # [화면 1] 카운터 화면
+    counter_frame = tk.Frame(root)
+    counter_frame.pack(fill="both", expand=True)
+
+    canvas = tk.Canvas(counter_frame, width=800, height=500, bg="#F5E6D3")
+    canvas.pack()
+    canvas.create_rectangle(0, 380, 800, 500, fill="#8B5A2B", outline="", tags="counter_rect")
+
+    # 화면 위쪽 보유 자금 표시 UI
+    money_label = tk.Label(
+        counter_frame,
+        text="💰 보유 자금: 0원",
+        font=("맑은 고딕", 12, "bold"),
+        bg="#FFFDF7",
+        fg="#2E7D32",
+        relief="ridge",
+        bd=2,
+        padx=12,
+        pady=4,
+    )
+    money_label.place(x=15, y=10)
+
+    def update_money_display(new_amount):
+        text = f"💰 보유 자금: {new_amount:,}원"
+        money_label.config(text=text)
+        make_money_label.config(text=text)
+
+    def cycle_upgrade():
+        next_lv = (manager.cafe_level % 3) + 1
+        manager.set_cafe_level(next_lv)
+        lv_btn.config(text=f"카페 Lv.{next_lv}")
+
+    lv_btn = tk.Button(counter_frame, text="카페 Lv.1", font=("맑은 고딕", 9, "bold"), command=cycle_upgrade)
+    lv_btn.place(x=715, y=10)
+
+    # [화면 2] 음료 제조 화면
+    make_frame = tk.Frame(root, bg="#FFF8EE")
+
+    make_money_label = tk.Label(
+        make_frame,
+        text="💰 보유 자금: 0원",
+        font=("맑은 고딕", 12, "bold"),
+        bg="#FFFDF7",
+        fg="#2E7D32",
+        relief="ridge",
+        bd=2,
+        padx=12,
+        pady=4,
+    )
+    make_money_label.place(x=15, y=10)
+
+    make_timer_label = tk.Label(
+        make_frame,
+        text="⏱ 남은 시간: 30.0초",
+        font=("맑은 고딕", 12, "bold"),
+        fg="#D9534F",
+        bg="#FFF8EE",
+    )
+    make_timer_label.pack(pady=(55, 10))
+
+    make_title_label = tk.Label(
+        make_frame,
+        text="음료 제조 화면",
+        font=("맑은 고딕", 24, "bold"),
+        fg="#3B2314",
+        bg="#FFF8EE",
+    )
+    make_title_label.pack(pady=(45, 15))
+
+    make_sub_label = tk.Label(make_frame, text="", font=("맑은 고딕", 12), fg="#7F8C8D", bg="#FFF8EE")
+    make_sub_label.pack(pady=5)
+
+    current_ordered_menu = tk.StringVar(value="")
+
+    def go_to_make_screen(menu_name):
+        current_ordered_menu.set(menu_name)
+        make_sub_label.config(text=f"손님 주문 내역: [ {menu_name} ]\n(담당3의 음료 제조 화면이 들어올 자리)")
+        counter_frame.pack_forget()
+        make_frame.pack(fill="both", expand=True)
+
+    def complete_making():
+        made_drink = current_ordered_menu.get()
+        make_frame.pack_forget()
+        counter_frame.pack(fill="both", expand=True)
+
+        result = manager.serve_drink(made_drink)
+        print("4번(돈 관리) 담당자에게 전달할 결과:", result)
+
+    tk.Button(
+        make_frame, text="제조 완성", font=("맑은 고딕", 15, "bold"),
+        bg="#5CB85C", fg="white", width=20, height=2,
+        command=complete_making
+    ).pack(pady=45)
+
+    manager = CustomerManager(
+        canvas=canvas,
+        bg_images=bg_images,
+        customer_images=customer_imgs,
+        on_bubble_click_callback=go_to_make_screen,
+        on_money_change_callback=update_money_display,
+        cust_pos=(260, 275),
+        bubble_offset=(185, -80)
+    )
+
+    def game_loop():
+        timeout_res = manager.update(DEFAULT_MENUS, dt=0.1)
+
+        if manager.current_customer and manager.current_customer.status == "waiting":
+            if manager.is_bonus_time:
+                make_timer_label.config(text="🔥 BONUS TIME 중! (타이머 정지)", fg="#FF6B00")
+            else:
+                make_timer_label.config(
+                    text=f"⏱ 남은 시간: {manager.current_customer.patience:.1f}초",
+                    fg="#D9534F"
+                )
+
+        if timeout_res:
+            make_frame.pack_forget()
+            counter_frame.pack(fill="both", expand=True)
+            print("시간 초과 실패:", timeout_res)
+
+        root.after(100, game_loop)
+
+    game_loop()
+    root.mainloop()
