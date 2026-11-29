@@ -35,7 +35,7 @@ class CafeApp:
 
         # 배경음악 설정 및 반복 재생
         pygame.mixer.init()
-        pygame.mixer.music.load(os.path.join(BASE_DIR, 'bgm.mp3'))
+        pygame.mixer.music.load(os.path.join(BASE_DIR, 'sounds','bgm.mp3'))
         pygame.mixer.music.set_volume(0.3)
         pygame.mixer.music.play(-1)
         
@@ -46,17 +46,17 @@ class CafeApp:
         self.last_manager_money = 0
         # 시작 화면, 주문 화면, 카페 배경 이미지 불러오기
         self.images = {
-            'start': load_image('카페 시작화면.png', (WIDTH, HEIGHT)),
+            'start': load_image('images/background/카페 시작화면.png', (WIDTH, HEIGHT)),
             'backgrounds': [
-                load_image('배경.png', (WIDTH, 510)),
-                load_image('배경이미지2.png', (WIDTH, 510)),
-                load_image('배경이미지3.png', (WIDTH, 510)),
+                load_image('images/background/배경.png', (WIDTH, 510)),
+                load_image('images/background/배경이미지2.png', (WIDTH, 510)),
+                load_image('images/background/배경이미지3.png', (WIDTH, 510)),
             ],
         }
          # 손님 이미지 불러오기 및 크기 조절
         self.customer_images = {}
         for name in ('화가', '할아버지', '학생', '직장인'):
-            path = os.path.join(BASE_DIR, name + '.PNG')
+            path = os.path.join(BASE_DIR, 'images', 'customer',name + '.PNG')
             self.customer_images[name] = load_transparent_image(path, (190, 230))
         # 게임 화면을 담을 Frame 생성 및 배치
         self.container = tk.Frame(root)
