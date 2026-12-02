@@ -47,6 +47,7 @@ class CafeApp:
         # 시작 화면, 주문 화면, 카페 배경 이미지 불러오기
         self.images = {
             'start': load_image('images/background/카페 시작화면.png', (WIDTH, HEIGHT)),
+            'main':load_image('images/background/카페 시작화면.png', (WIDTH, HEIGHT)),
             'backgrounds': [
                 load_image('images/background/배경.png', (WIDTH, 510)),
                 load_image('images/background/배경이미지2.png', (WIDTH, 510)),
@@ -88,11 +89,46 @@ class CafeApp:
        
        # 게임 시작 및 종료 버튼 생성
         tk.Button(frame, text='게임 시작', font=('맑은 고딕', 20), bg='#4169E1', fg='white',
-                  command=self.show_game).place(x=355, y=350, width=190)
+                  command=self.show_main).place(x=355, y=350, width=190)
         tk.Button(frame, text='게임 종료', font=('맑은 고딕', 20), bg='#4169E1', fg='white',
                   command=self.root.destroy).place(x=355, y=420, width=190)
 
-     # 메인 카페 게임 화면 구성
+        # 메인 카페 게임 화면 구성
+    def show_main(self):
+        self.current_screen = 'main'
+        self.clear_screen()
+
+        # 메인 화면 프레임 생성
+        self.main_frame = tk.Frame(self.container, width=WIDTH, height=HEIGHT)
+        self.main_frame.pack(fill='both', expand=True)
+
+        # 메인 화면 캔버스 생성
+        self.main_canvas = tk.Canvas(
+            self.main_frame,
+            width=WIDTH,
+            height=HEIGHT,
+            highlightthickness=0,
+            bg='#F5E6D3'
+        )
+        self.main_canvas.pack()
+
+        # 메인 화면 배경 표시
+        if self.images['main']:
+            self.main_canvas.create_image(
+                0, 0,
+                anchor='nw',
+                image=self.images['main']
+            )
+
+        # 주문 화면 이동 버튼 (임시 테스트용)
+        tk.Button(
+            self.main_frame,
+            text='주문 화면 이동',
+            font=('맑은 고딕', 12),
+            command=self.show_game
+        ).place(x=730, y=540)
+     
+     #  주문 화면 구성
     def show_game(self):
         self.current_screen = 'game'
         self.clear_screen()
