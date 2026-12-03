@@ -9,6 +9,24 @@ except ImportError:
     HAS_PIL = False
     print("[안내] Pillow 설치 필요: python -m pip install pillow")
 
+# 레벨(1~5)별 메뉴 및 가격 설정 (단계가 올라갈수록 누적 해금)
+MENU_PRICES = {
+    # 1레벨
+    "에스프레소": 1000,
+    "아메리카노(HOT)": 2000,
+    "아이스아메리카노": 2000,
+    # 2레벨
+    "카페라떼": 3000,
+    "바닐라라떼": 3500,
+    # 3레벨
+    "에이드": 4000,
+    # 4레벨
+    "스무디": 5000,
+    # 5레벨 (밀크티 6,000원 / 펄 추가 1,000원)
+    "밀크티": 6000,
+    "밀크티(펄 추가)": 7000,
+}
+
 MACHINE_MENUS_BY_LEVEL = {
     1: ["에스프레소", "뜨거운 아메리카노", "아이스 아메리카노"],
     2: ["바닐라라떼", "카페라떼"],
@@ -112,16 +130,11 @@ class Customer:
     def get_patience_ratio(self):
         return self.patience / self.max_patience
 
-    def get_reward_amount(self):
-        """남은 시간 구간별 보상 계산: 30~20초(3000원), 20~10초(2000원), 10~0초(1000원), 초과(0원)"""
-        if self.patience >= 20.0:
-            return 3000
-        elif self.patience >= 10.0:
-            return 2000
-        elif self.patience > 0.0:
-            return 1000
-        else:
+  def get_reward_amount(self):
+        """시간 초과 시 0원, 제한 시간 내 서빙 시 해당 메뉴 가격 반환"""
+        if self.patience <= 0.0:
             return 0
+        return get_menu_price(self.order.menu_name)
 
 
 # =========================================================
@@ -389,7 +402,7 @@ class CustomerManager:
 
 
 # =========================================================
-# 4. 메인 실행부
+# 4. 메인 실행부 (단독 테스트용)
 # =========================================================
 if __name__ == "__main__":
     root = tk.Tk()
@@ -439,13 +452,16 @@ if __name__ == "__main__":
         money_label.config(text=text)
         make_money_label.config(text=text)
 
-    def cycle_upgrade():
-        next_lv = (manager.cafe_level % 3) + 1
-        manager.set_cafe_level(next_lv)
-        lv_btn.config(text=f"카페 Lv.{next_lv}")
+    test_machine_level = tk.IntVar(value=1)
 
-    lv_btn = tk.Button(counter_frame, text="카페 Lv.1", font=("맑은 고딕", 9, "bold"), command=cycle_upgrade)
-    lv_btn.place(x=715, y=10)
+    def cycle_machine_level():
+        next_lv = (test_machine_level.get() % 5) + 1
+        test_machine_level.set(next_lv)
+        lv_btn.config(text=f"머신 Lv.{next_lv}")
+        print(f"[테스트] 머신 Lv.{next_lv} 해금 누적 메뉴:", get_unlocked_menus(next_lv))
+
+    lv_btn = tk.Button(counter_frame, text="머신 Lv.1", font=("맑은 고딕", 9, "bold"), command=cycle_machine_level)
+    lv_btn.place(x=705, y=10)
 
     # [화면 2] 음료 제조 화면
     make_frame = tk.Frame(root, bg="#FFF8EE")
@@ -517,7 +533,8 @@ if __name__ == "__main__":
     )
 
     def game_loop():
-        timeout_res = manager.update(DEFAULT_MENUS, dt=0.1)
+        unlocked = get_unlocked_menus(test_machine_level.get())
+        timeout_res = manager.update(unlocked, dt=0.1)
 
         if manager.current_customer and manager.current_customer.status == "waiting":
             if manager.is_bonus_time:
