@@ -9,7 +9,27 @@ except ImportError:
     HAS_PIL = False
     print("[안내] Pillow 설치 필요: python -m pip install pillow")
 
-DEFAULT_MENUS = ["아이스아메리카노", "카페라떼", "스무디", "에이드", "밀크티"]
+MACHINE_MENUS_BY_LEVEL = {
+    1: ["에스프레소", "뜨거운 아메리카노", "아이스 아메리카노"],
+    2: ["바닐라라떼", "카페라떼"],
+    3: ["딸기 에이드", "블루베리 에이드", "레몬 에이드"],
+    4: ["딸기 스무디", "블루베리 스무디", "망고 스무디"],
+    5: ["밀크티"],
+}
+
+
+def get_unlocked_menus(level=1):
+    """1단계부터 현재 level(1~5)까지의 누적 주문 가능 메뉴 반환"""
+    clamped_level = max(1, min(5, int(level)))
+    unlocked = []
+    for lv in range(1, clamped_level + 1):
+        for menu in MACHINE_MENUS_BY_LEVEL.get(lv, []):
+            if menu not in unlocked:
+                unlocked.append(menu)
+    return unlocked
+
+
+DEFAULT_MENUS = get_unlocked_menus(1)
 
 
 # =========================================================
