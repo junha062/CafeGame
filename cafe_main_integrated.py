@@ -1,7 +1,8 @@
+import math
 import pygame
 import os
 import tkinter as tk              
-from PIL import Image, ImageTk  
+from PIL import Image, ImageTk ,ImageSequence 
 
 #조원들이 작성한 기능 불러오기
 from customer import CustomerManager, load_transparent_image  
@@ -20,6 +21,58 @@ def load_image(filename, size):
         return None
     with Image.open(path) as img:
         return ImageTk.PhotoImage(img.convert('RGBA').resize(size, Image.Resampling.LANCZOS))
+
+# 손님 이미지 배경 제거 및 크기 조절
+def process_walk_image(img, height=95):
+    img = img.convert('RGBA')
+
+    # 흰색 배경 제거
+    pixels = img.load()
+
+    for y in range(img.height):
+        for x in range(img.width):
+            r, g, b, a = pixels[x, y]
+
+            if r > 190 and g > 190 and b > 190:
+                pixels[x, y] = (r, g, b, 0)
+
+    # 불필요한 여백 제거
+    bbox = img.getbbox()
+
+    if bbox:
+        img = img.crop(bbox)
+
+    # 비율 유지 및 크기 조절
+    width = int(img.width * height / img.height)
+
+    img = img.resize(
+        (width, height),
+        Image.Resampling.LANCZOS
+    )
+
+    return ImageTk.PhotoImage(img)
+
+
+# 손님 동작 이미지 불러오기
+def load_walk_image(filename, height=95):
+    path = os.path.join(BASE_DIR, filename)
+
+    with Image.open(path) as img:
+        return process_walk_image(img, height)
+
+
+# 손님 걷기 GIF 불러오기
+def load_walk_gif(filename, height=95):
+    path = os.path.join(BASE_DIR, filename)
+    frames = []
+
+    with Image.open(path) as gif:
+        for frame in ImageSequence.Iterator(gif):
+            frames.append(
+                process_walk_image(frame, height)
+            )
+
+    return frames
 
 #카페 게임 전체를 관리하는 클래스 정의 
 class CafeApp:
@@ -46,16 +99,50 @@ class CafeApp:
         self.last_manager_money = 0
         # 시작 화면, 주문 화면, 카페 배경 이미지 불러오기
         self.images = {
-            'start': load_image('images/background/카페 시작화면.png', (WIDTH, HEIGHT)),
-            'backgrounds': [
-                load_image('images/background/배경.png', (WIDTH, 510)),
-                load_image('images/background/배경이미지2.png', (WIDTH, 510)),
-                load_image('images/background/배경이미지3.png', (WIDTH, 510)),
+            #시작화면
+            'start': load_image('images/background/open.png', (WIDTH, HEIGHT)),
+            # 버튼 화면
+            'start_button': load_walk_image('images/background/button_ver1.png', 70),
+            'exit_button': load_walk_image('images/background/button_ver2.png', 70),
+            
+            #메인화면
+            'main_backgrounds': [
+                load_image('images/background/메인1.png', (WIDTH, HEIGHT)),
+                load_image('images/background/메인2.png', (WIDTH, HEIGHT)),
+                load_image('images/background/메인3.png', (WIDTH, HEIGHT)),
+                load_image('images/background/메인4.png', (WIDTH, HEIGHT)),
+                load_image('images/background/메인5.png', (WIDTH, HEIGHT)),
             ],
+        
+            'backgrounds' :[
+                load_image('images/background/order1.png', (WIDTH, 510)),
+                load_image('images/background/order2.png', (WIDTH, 510)),
+                load_image('images/background/order3.png', (WIDTH, 510)),
+                load_image('images/background/order4.png', (WIDTH, 510)),
+                load_image('images/background/order5.png', (WIDTH, 510)),
+                
+            ]
+        
         }
+
+            # 손님 걷기 애니메이션
+        self.walk_images = load_walk_gif(
+            'images/customer/walk_gif.gif'
+        )
+
+        # 손님 방향 전환 이미지
+        self.turn_image = load_walk_image(
+            'images/customer/walk4.png'
+        )
+
+        # 손님 주문 동작 이미지
+        self.order_image = load_walk_image(
+            'images/customer/walk5.png'
+        )
+
          # 손님 이미지 불러오기 및 크기 조절
         self.customer_images = {}
-        for name in ('화가', '할아버지', '학생', '직장인'):
+        for name in ('화가', '할아버지', '학생', '직장인' , 'customer1','customer2','customer3','customer4','customer5' ,):
             path = os.path.join(BASE_DIR, 'images', 'customer',name + '.PNG')
             self.customer_images[name] = load_transparent_image(path, (190, 230))
         # 게임 화면을 담을 Frame 생성 및 배치
@@ -78,21 +165,162 @@ class CafeApp:
         frame.pack(fill='both', expand=True)
         canvas = tk.Canvas(frame, width=WIDTH, height=HEIGHT, highlightthickness=0)
         canvas.pack()
-        
-        # 시작 화면 배경 이미지 표시 (이미지가 없으면 기본 배경 표시)
-        if self.images['start']:
-            canvas.create_image(0, 0, anchor='nw', image=self.images['start'])
-        else:
-            canvas.configure(bg='#F5E6D3')
-            canvas.create_text(450, 180, text='MY CAFE', font=('맑은 고딕', 36, 'bold'))
-       
-       # 게임 시작 및 종료 버튼 생성
-        tk.Button(frame, text='게임 시작', font=('맑은 고딕', 20), bg='#4169E1', fg='white',
-                  command=self.show_game).place(x=355, y=350, width=190)
-        tk.Button(frame, text='게임 종료', font=('맑은 고딕', 20), bg='#4169E1', fg='white',
-                  command=self.root.destroy).place(x=355, y=420, width=190)
+        #시작화면 구성
+        canvas.create_image(0,0 ,anchor='nw', 
+                           image=self.images['start'])
+        #버튼 구성
+        canvas.create_image(450,380,
+                            image=self.images['start_button'],
+                            tags='start_button' )
+        canvas.create_image(450,460,
+                            image=self.images['exit_button'],
+                            tags='exit_button')
+        canvas.tag_bind('start_button', '<Button-1>',
+                        lambda event:self.show_main())
+        canvas.tag_bind('exit_button', '<Button-1>',
+                         lambda event:self.root.destroy())
 
-     # 메인 카페 게임 화면 구성
+    # 메인 화면 구성
+    def show_main(self):
+        self.current_screen = 'main'
+        self.clear_screen()
+
+        # 메인 화면 프레임 생성
+        self.main_frame = tk.Frame(
+            self.container, width=WIDTH, height=HEIGHT
+        )
+        self.main_frame.pack(fill='both', expand=True)
+
+        # 메인 화면 캔버스 생성
+        self.main_canvas = tk.Canvas(
+            self.main_frame,
+            width=WIDTH,
+            height=HEIGHT,
+            highlightthickness=0,
+            bg='#F5E6D3'
+        )
+        self.main_canvas.pack()
+
+        # 가게 확장 레벨에 따른 배경 이미지 선택
+        idx = min(self.upgrade.expansion_level(), 4)
+        bg = self.images['main_backgrounds'][idx]
+
+        # 메인 화면 배경 이미지 표시
+        if bg:
+            self.main_canvas.create_image(
+                0, 0, anchor='nw',
+                image=bg, tags='main_background'
+            )
+
+        # 가게 확장 단계별 손님 등장 및 도착 좌표
+        customer_positions = [
+            ((280, 510), (430, 405)),  # 1단계
+            ((280, 510), (430, 405)),  # 2단계
+            ((280, 510), (430, 405)),  # 3단계
+            ((300, 490), (390, 430)),  # 4단계
+            ((300, 490), (390, 430))   # 5단계
+        ]
+
+        # 손님 등장 위치 및 목적지 설정
+        start, target = customer_positions[idx]
+
+        self.customer_x, self.customer_y = start
+        self.target_x, self.target_y = target
+
+        # 걷기 애니메이션 초기 설정
+        self.walk_frame = 0
+        self.walk_count = 0
+
+        # 손님 이미지 생성
+        self.walk_customer = self.main_canvas.create_image(
+            self.customer_x,
+            self.customer_y,
+            anchor='s',
+            image=self.walk_images[0],
+            tags='walk_customer'
+        )
+
+        # 0.5초 후 손님 이동 시작
+        self.root.after(500, self.move_customer)
+
+
+    # 메인 화면에서 손님 이동 및 걷기 애니메이션
+    def move_customer(self):
+
+        # 메인 화면이 아니면 이동 중지
+        if self.current_screen != 'main':
+            return
+
+        # 손님의 이동 방향 및 남은 거리 계산
+        dx = self.target_x - self.customer_x
+        dy = self.target_y - self.customer_y
+        distance = math.hypot(dx, dy)
+
+        # 손님 이동 속도
+        speed = 2
+
+        # 카운터에 도착했을 경우
+        if distance <= speed:
+
+            self.main_canvas.coords(
+                self.walk_customer,
+                self.target_x,
+                self.target_y
+            )
+
+            # 방향 전환 이미지 표시
+            self.main_canvas.itemconfig(
+                self.walk_customer,
+                image=self.turn_image
+            )
+
+            # 주문 동작 실행
+            self.root.after(400, self.customer_order)
+            return
+
+        # 손님 좌표 이동
+        self.customer_x += dx / distance * speed
+        self.customer_y += dy / distance * speed
+
+        self.main_canvas.coords(
+            self.walk_customer,
+            self.customer_x,
+            self.customer_y
+        )
+
+        # GIF 프레임 반복 변경
+        self.walk_count += 1
+
+        if self.walk_count % 3 == 0:
+
+            self.walk_frame = (
+                self.walk_frame + 1
+            ) % len(self.walk_images)
+
+            self.main_canvas.itemconfig(
+                self.walk_customer,
+                image=self.walk_images[self.walk_frame]
+            )
+
+        # 30ms마다 손님 이동 반복
+        self.root.after(30, self.move_customer)
+
+    # 손님 주문 동작 및 주문 화면 전환
+    def customer_order(self):
+
+        if self.current_screen != 'main':
+            return
+
+        # 주문하는 손님 이미지 표시
+        self.main_canvas.itemconfig(
+            self.walk_customer,
+            image=self.order_image
+        )
+
+        # 주문 화면으로 전환
+        self.root.after(800, self.show_game)
+     
+     #  주문 화면 화면 구성
     def show_game(self):
         self.current_screen = 'game'
         self.clear_screen()
@@ -139,7 +367,7 @@ class CafeApp:
         if not hasattr(self, 'canvas') or not self.canvas.winfo_exists():
             return
         self.canvas.delete('cafe_background')
-        idx = min(self.upgrade.expansion_level(), 2)
+        idx = min(self.upgrade.expansion_level(), 4)
         bg = self.images['backgrounds'][idx]
         if bg:
             item = self.canvas.create_image(0, 0, anchor='nw', image=bg, tags='cafe_background')
