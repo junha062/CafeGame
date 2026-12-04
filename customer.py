@@ -54,6 +54,11 @@ def get_unlocked_menus(level=1):
                 unlocked.append(menu)
     return unlocked
 
+def get_menu_price(menu_name, pearl_count=0):
+    """메뉴 이름과 펄 추가 횟수에 따른 판매 가격 반환"""
+    base_price = MENU_PRICES.get(menu_name, 1000)
+    return base_price + (max(0, int(pearl_count)) * PEARL_EXTRA_PRICE)
+
 
 DEFAULT_MENUS = get_unlocked_menus(1)
 
