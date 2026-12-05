@@ -54,6 +54,7 @@ def get_unlocked_menus(level=1):
                 unlocked.append(menu)
     return unlocked
 
+
 def get_menu_price(menu_name, pearl_count=0):
     """메뉴 이름과 펄 추가 횟수에 따른 판매 가격 반환"""
     base_price = MENU_PRICES.get(menu_name, 1000)
@@ -143,7 +144,7 @@ class Customer:
     def get_patience_ratio(self):
         return self.patience / self.max_patience
 
-  def get_reward_amount(self):
+    def get_reward_amount(self):
         """시간 초과 시 0원, 제한 시간 내 서빙 시 해당 메뉴 가격 반환"""
         if self.patience <= 0.0:
             return 0
@@ -155,7 +156,7 @@ class Customer:
 # =========================================================
 class CustomerManager:
     def __init__(self, canvas, bg_images, customer_images, on_bubble_click_callback,
-                 on_money_change_callback=None, cust_pos=(260, 275), bubble_offset=(185, -80)):
+                 on_money_change_callback=None, cust_pos=(260, 235), bubble_offset=(185, -80)):
         self.canvas = canvas
         self.bg_images = bg_images
         self.customer_images = customer_images
@@ -194,6 +195,8 @@ class CustomerManager:
             self.on_money_change(self.money)
 
     def draw_background(self):
+        if not self.bg_images:
+            return
         idx = min(max(self.cafe_level - 1, 0), len(self.bg_images) - 1)
         bg_img = self.bg_images[idx]
         if self.bg_item_id:
@@ -249,8 +252,6 @@ class CustomerManager:
             head = self.canvas.create_oval(self.cust_x - 45, self.cust_y - 90, self.cust_x + 45, self.cust_y, fill="#FFD1A4")
             body = self.canvas.create_rectangle(self.cust_x - 60, self.cust_y, self.cust_x + 60, self.cust_y + 105, fill="#6C9BCF")
             self.ui_ids.extend([head, body])
-
-        self.canvas.tag_raise("counter_rect")
 
         bx, by = self.bubble_x, self.bubble_y
         w, h = 135, 45
@@ -426,9 +427,11 @@ if __name__ == "__main__":
     base_dir = os.path.dirname(os.path.abspath(__file__))
 
     bg_images = [
-        load_bg_image(os.path.join(base_dir, "배경.png"), size=(800, 380)),
-        load_bg_image(os.path.join(base_dir, "배경이미지2.png"), size=(800, 380)),
-        load_bg_image(os.path.join(base_dir, "배경이미지3.png"), size=(800, 380)),
+        load_bg_image(os.path.join(base_dir, "order1.PNG"), size=(800, 380)),
+        load_bg_image(os.path.join(base_dir, "order2.PNG"), size=(800, 380)),
+        load_bg_image(os.path.join(base_dir, "order3.PNG"), size=(800, 380)),
+        load_bg_image(os.path.join(base_dir, "order4.PNG"), size=(800, 380)),
+        load_bg_image(os.path.join(base_dir, "order5.PNG"), size=(800, 380)),
     ]
 
     customer_imgs = {
@@ -444,7 +447,6 @@ if __name__ == "__main__":
 
     canvas = tk.Canvas(counter_frame, width=800, height=500, bg="#F5E6D3")
     canvas.pack()
-    canvas.create_rectangle(0, 380, 800, 500, fill="#8B5A2B", outline="", tags="counter_rect")
 
     # 화면 위쪽 보유 자금 표시 UI
     money_label = tk.Label(
@@ -470,6 +472,7 @@ if __name__ == "__main__":
     def cycle_machine_level():
         next_lv = (test_machine_level.get() % 5) + 1
         test_machine_level.set(next_lv)
+        manager.set_cafe_level(next_lv)
         lv_btn.config(text=f"머신 Lv.{next_lv}")
         print(f"[테스트] 머신 Lv.{next_lv} 해금 누적 메뉴:", get_unlocked_menus(next_lv))
 
@@ -541,7 +544,7 @@ if __name__ == "__main__":
         customer_images=customer_imgs,
         on_bubble_click_callback=go_to_make_screen,
         on_money_change_callback=update_money_display,
-        cust_pos=(260, 275),
+        cust_pos=(260, 235),
         bubble_offset=(185, -80)
     )
 
