@@ -67,16 +67,24 @@ DEFAULT_MENUS = get_unlocked_menus(1)
 # =========================================================
 # 0. 이미지 로드 도우미 함수
 # =========================================================
+def _resolve_image_path(file_path):
+    if os.path.exists(file_path):
+        return file_path
+    root_path, ext = os.path.splitext(file_path)
+    for cand_ext in (".png", ".PNG", ".jpg", ".JPG", ".jpeg", ".JPEG"):
+        cand = root_path + cand_ext
+        if os.path.exists(cand):
+            return cand
+    return None
+
+
 def load_transparent_image(file_path, size=(190, 230)):
     if not HAS_PIL:
         return None
-    if not os.path.exists(file_path):
-        alt_path = file_path[:-4] + ".png" if file_path.endswith(".PNG") else file_path[:-4] + ".PNG"
-        if os.path.exists(alt_path):
-            file_path = alt_path
-        else:
-            return None
-    img = Image.open(file_path).convert("RGBA")
+    resolved = _resolve_image_path(file_path)
+    if not resolved:
+        return None
+    img = Image.open(resolved).convert("RGBA")
     img = img.resize(size, Image.Resampling.NEAREST)
     datas = img.getdata()
     new_data = [
@@ -90,14 +98,76 @@ def load_transparent_image(file_path, size=(190, 230)):
 def load_bg_image(file_path, size=(800, 500)):
     if not HAS_PIL:
         return None
-    if not os.path.exists(file_path):
-        alt_path = file_path[:-4] + ".PNG" if file_path.endswith(".png") else file_path[:-4] + ".png"
-        if os.path.exists(alt_path):
-            file_path = alt_path
-        else:
-            return None
-    img = Image.open(file_path).convert("RGBA")
+    resolved = _resolve_image_path(file_path)
+    if not resolved:
+        return None
+    img = Image.open(resolved).convert("RGBA")
     img = img.resize(size, Image.Resampling.LANCZOS)
+    return ImageTk.PhotoImage(img)
+
+
+def load_button_image(file_path, size=(180, 58), white_threshold=238):
+    """흰색 배경을 투명화(누끼)하고 버튼 영역만 크롭한 뒤 리사이즈"""
+    if not HAS_PIL:
+        return None
+    resolved = _resolve_image_path(file_path)
+    if not resolved:
+        return None
+
+    img = Image.open(resolved).convert("RGBA")
+    width, height = img.size
+    pixels = img.load()
+
+    # 외곽에서 연결된 흰색 배경만 투명 처리 (버튼 내부 밝은 하이라이트 보호)
+    visited = set()
+    stack = []
+
+    def is_bg_white(x, y):
+        r, g, b, a = pixels[x, y]
+        return a > 0 and r >= white_threshold and g >= white_threshold and b >= white_threshold
+
+    for x in range(width):
+        if is_bg_white(x, 0):
+            stack.append((x, 0))
+        if is_bg_white(x, height - 1):
+            stack.append((x, height - 1))
+    for y in range(height):
+        if is_bg_white(0, y):
+            stack.append((0, y))
+        if is_bg_white(width - 1, y):
+            stack.append((width - 1, y))
+
+    while stack:
+        x, y = stack.pop()
+        if (x, y) in visited:
+            continue
+        visited.add((x, y))
+        if not is_bg_white(x, y):
+            continue
+        r, g, b, _ = pixels[x, y]
+        pixels[x, y] = (r, g, b, 0)
+
+        if x > 0:
+            stack.append((x - 1, y))
+        if x + 1 < width:
+            stack.append((x + 1, y))
+        if y > 0:
+            stack.append((x, y - 1))
+        if y + 1 < height:
+            stack.append((x, y + 1))
+
+    # 남은 잔여 흰색 테두리 픽셀 정리
+    for y in range(height):
+        for x in range(width):
+            r, g, b, a = pixels[x, y]
+            if a > 0 and r > 245 and g > 245 and b > 245:
+                pixels[x, y] = (255, 255, 255, 0)
+
+    bbox = img.getbbox()
+    if bbox:
+        img = img.crop(bbox)
+
+    img = img.resize(size, Image.Resampling.NEAREST)
     return ImageTk.PhotoImage(img)
 
 
@@ -155,17 +225,31 @@ class Customer:
 # 3. 손님 & 주문 매니저 (CustomerManager)
 # =========================================================
 class CustomerManager:
-    def __init__(self, canvas, bg_images, customer_images, on_bubble_click_callback,
-                 on_money_change_callback=None, cust_pos=(260, 210), bubble_offset=(185, -80)):
+    def __init__(
+        self,
+        canvas,
+        bg_images,
+        customer_images,
+        on_make_click_callback,
+        on_money_change_callback=None,
+        cust_pos=(260, 228),
+        bubble_offset=(185, -105),
+        make_btn_image=None,
+        make_btn_pos=(685, 380),
+    ):
         self.canvas = canvas
         self.bg_images = bg_images
         self.customer_images = customer_images
-        self.on_bubble_click = on_bubble_click_callback
+        self.on_make_click = on_make_click_callback
         self.on_money_change = on_money_change_callback
 
         self.cust_x, self.cust_y = cust_pos
         self.bubble_x = self.cust_x + bubble_offset[0]
         self.bubble_y = self.cust_y + bubble_offset[1]
+
+        self.make_btn_image = make_btn_image
+        self.make_btn_x, self.make_btn_y = make_btn_pos
+        self.make_btn_ids = []
 
         self.cafe_level = 1
         self.bg_item_id = None
@@ -188,6 +272,7 @@ class CustomerManager:
         self.bonus_banner_ids = []
 
         self.draw_background()
+        self.draw_make_button()
 
     def add_money(self, amount: int):
         self.money += amount
@@ -208,6 +293,45 @@ class CustomerManager:
     def set_cafe_level(self, level: int):
         self.cafe_level = level
         self.draw_background()
+
+    def draw_make_button(self):
+        """오른쪽 아래 '제조하러 가기' 버튼 렌더링 (말풍선 클릭 이동 대신 이 버튼만 사용)"""
+        for bid in self.make_btn_ids:
+            self.canvas.delete(bid)
+        self.make_btn_ids.clear()
+
+        can_click = bool(self.current_customer and self.current_customer.status == "waiting")
+        bx, by = self.make_btn_x, self.make_btn_y
+
+        if self.make_btn_image:
+            img_id = self.canvas.create_image(bx, by, image=self.make_btn_image, tags="go_make_btn")
+            self.make_btn_ids.append(img_id)
+        else:
+            w, h = 90, 29
+            rect_id = self.canvas.create_rectangle(
+                bx - w, by - h, bx + w, by + h,
+                fill="#F5B82E" if can_click else "#B0A698",
+                outline="#4A2E14",
+                width=3,
+                tags="go_make_btn",
+            )
+            txt_id = self.canvas.create_text(
+                bx, by,
+                text="제조하러 가기",
+                font=("맑은 고딕", 12, "bold"),
+                fill="#3A1E0A",
+                tags="go_make_btn",
+            )
+            self.make_btn_ids.extend([rect_id, txt_id])
+
+        self.canvas.tag_unbind("go_make_btn", "<Button-1>")
+        self.canvas.tag_unbind("go_make_btn", "<Enter>")
+        self.canvas.tag_unbind("go_make_btn", "<Leave>")
+
+        if can_click:
+            self.canvas.tag_bind("go_make_btn", "<Button-1>", self._handle_make_btn_click)
+            self.canvas.tag_bind("go_make_btn", "<Enter>", lambda e: self.canvas.config(cursor="hand2"))
+            self.canvas.tag_bind("go_make_btn", "<Leave>", lambda e: self.canvas.config(cursor=""))
 
     @property
     def is_bonus_time(self):
@@ -238,6 +362,7 @@ class CustomerManager:
         self.current_customer = Customer(name, img, menus, self.last_ordered_menu, patience)
         self.last_ordered_menu = self.current_customer.order.menu_name
         self.draw_customer_ui()
+        self.draw_make_button()
 
     def draw_customer_ui(self):
         self.clear_ui()
@@ -254,7 +379,7 @@ class CustomerManager:
             self.ui_ids.extend([head, body])
 
         bx, by = self.bubble_x, self.bubble_y
-        w, h = 135, 45
+        w, h = 135, 42
         bubble_points = [
             bx - w, by - h, bx + w, by - h, bx + w, by + h,
             bx - 30, by + h, bx - 65, by + h + 25, bx - 50, by + h, bx - w, by + h
@@ -263,14 +388,9 @@ class CustomerManager:
         if self.current_customer.status == "waiting":
             bg_id = self.canvas.create_polygon(bubble_points, fill="white", outline="#4A3525", width=3, tags="order_bubble")
             txt_id = self.canvas.create_text(
-                bx, by - 8,
+                bx, by,
                 text=f"☕ {self.current_customer.order.menu_name} 주세요!",
                 font=("맑은 고딕", 12, "bold"), fill="#2B1B12", tags="order_bubble"
-            )
-            sub_txt_id = self.canvas.create_text(
-                bx, by + 16,
-                text="[클릭해서 음료 제조하러 가기]",
-                font=("맑은 고딕", 9, "bold"), fill="#D9534F", tags="order_bubble"
             )
 
             timer_bg = self.canvas.create_rectangle(bx - 105, by - h - 26, bx + 125, by - h - 4, fill="white", outline="#4A3525", width=2)
@@ -282,13 +402,9 @@ class CustomerManager:
                 font=("맑은 고딕", 10, "bold"), fill="#2B1B12"
             )
             self.ui_ids.extend([
-                bg_id, txt_id, sub_txt_id,
+                bg_id, txt_id,
                 timer_bg, bar_bg, self.patience_bar_id, self.timer_text_id
             ])
-
-            self.canvas.tag_bind("order_bubble", "<Button-1>", self._handle_bubble_click)
-            self.canvas.tag_bind("order_bubble", "<Enter>", lambda e: self.canvas.config(cursor="hand2"))
-            self.canvas.tag_bind("order_bubble", "<Leave>", lambda e: self.canvas.config(cursor=""))
 
         elif self.current_customer.status == "reacting":
             is_happy = self.current_customer.reaction_is_good
@@ -303,16 +419,16 @@ class CustomerManager:
             )
             self.ui_ids.extend([bg_id, txt_id])
 
-    def _handle_bubble_click(self, event):
-        if self.current_customer and self.current_customer.status == "waiting" and self.on_bubble_click:
-            self.on_bubble_click(self.current_customer.order.menu_name)
+    def _handle_make_btn_click(self, event):
+        if self.current_customer and self.current_customer.status == "waiting" and self.on_make_click:
+            self.on_make_click(self.current_customer.order.menu_name)
 
     def update_timer_ui(self):
         if not self.current_customer or self.current_customer.status != "waiting" or not self.patience_bar_id:
             return
         ratio = self.current_customer.get_patience_ratio()
         bx, by = self.bubble_x, self.bubble_y
-        h = 45
+        h = 42
         new_x2 = (bx - 100) + (145 * ratio)
         self.canvas.coords(self.patience_bar_id, bx - 100, by - h - 22, new_x2, by - h - 8)
 
@@ -379,6 +495,7 @@ class CustomerManager:
             result = {"success": False, "reason": "wrong_drink", "earned": 0, "combo": 0, "bonus_time": False}
 
         self.draw_customer_ui()
+        self.draw_make_button()
         return result
 
     def update(self, unlocked_menus=None, dt=0.1):
@@ -404,6 +521,7 @@ class CustomerManager:
                 self.current_customer.reaction_text = "시간 초과! 안 사요! 💢 (0원)"
                 self.reaction_timer = 1.0
                 self.draw_customer_ui()
+                self.draw_make_button()
                 return {"success": False, "reason": "timeout", "earned": 0, "combo": 0, "bonus_time": False}
             else:
                 self.update_timer_ui()
@@ -444,6 +562,11 @@ if __name__ == "__main__":
         "손님4": load_transparent_image(os.path.join(base_dir, "images", "customer", "customer4.PNG"), size=(190, 230)),
         "손님5": load_transparent_image(os.path.join(base_dir, "images", "customer", "customer5.PNG"), size=(190, 230)),
     }
+
+    make_btn_img = load_button_image(
+        os.path.join(base_dir, "images", "background", "makebutton.PNG"),
+        size=(180, 58),
+    )
 
     # [화면 1] 카운터 화면
     counter_frame = tk.Frame(root)
@@ -546,10 +669,12 @@ if __name__ == "__main__":
         canvas=canvas,
         bg_images=bg_images,
         customer_images=customer_imgs,
-        on_bubble_click_callback=go_to_make_screen,
+        on_make_click_callback=go_to_make_screen,
         on_money_change_callback=update_money_display,
         cust_pos=(260, 228),
-        bubble_offset=(150, -130)
+        bubble_offset=(185, -105),
+        make_btn_image=make_btn_img,
+        make_btn_pos=(685, 430),
     )
 
     def game_loop():
