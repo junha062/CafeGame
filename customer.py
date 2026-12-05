@@ -435,10 +435,14 @@ if __name__ == "__main__":
     ]
 
     customer_imgs = {
-        "화가": load_transparent_image(os.path.join(base_dir, "화가.PNG"), size=(190, 230)),
         "할아버지": load_transparent_image(os.path.join(base_dir, "할아버지.PNG"), size=(190, 230)),
         "학생": load_transparent_image(os.path.join(base_dir, "학생.PNG"), size=(190, 230)),
         "직장인": load_transparent_image(os.path.join(base_dir, "직장인.PNG"), size=(190, 230)),
+        "손님1": load_transparent_image(os.path.join(base_dir, "customer1.PNG"), size=(190, 230)),
+        "손님2": load_transparent_image(os.path.join(base_dir, "customer2.PNG"), size=(190, 230)),
+        "손님3": load_transparent_image(os.path.join(base_dir, "customer3.PNG"), size=(190, 230)),
+        "손님4": load_transparent_image(os.path.join(base_dir, "customer4.PNG"), size=(190, 230)),
+        "손님5": load_transparent_image(os.path.join(base_dir, "customer5.PNG"), size=(190, 230)),
     }
 
     # [화면 1] 카운터 화면
