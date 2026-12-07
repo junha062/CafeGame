@@ -109,7 +109,7 @@ class CafeApp:
             'start': load_image('images/background/open.png', (WIDTH, HEIGHT)),
             # 버튼 화면
             'start_button': load_walk_image('images/background/button_ver1.png', 70),
-            'exit_button': load_walk_image('images/background/button_ver2.png', 70),
+            'exit_button': load_walk_image('images/background/button_ver3.png', 70),
             
             #메인화면
             'main_backgrounds': [
