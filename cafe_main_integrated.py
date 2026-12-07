@@ -103,6 +103,11 @@ class CafeApp:
         self.time_count = 0
         self.time_label = None
 
+        # 일일 정산 데이터
+        self.daily_sales = 0
+        self.daily_expenses = 0
+        self.last_balance = self.money.balance
+
         # 시작 화면, 주문 화면, 카페 배경 이미지 불러오기
         self.images = {
             #시작화면
@@ -351,7 +356,11 @@ class CafeApp:
         )
 
         # 주문 화면으로 전환
-        self.root.after(800, self.show_game)
+        self.root.after(
+            800,
+            lambda: self.show_game()
+            if self.current_screen == 'main' else None
+        )
      
      #  주문 화면 화면 구성
     def show_game(self):
@@ -414,21 +423,35 @@ class CafeApp:
         # 배경 이미지를 맨 뒤로 배치
         self.canvas.tag_lower(item)
 
-    # 업그레이드 실행 후 화면 및 돈 정보 갱신 
+        # 업그레이드 실행 후 화면 및 돈 정보 갱신
     def on_upgrade(self, facility_name):
+
+        # 업그레이드 지출 기록
+        spent = self.last_manager_money - self.money.balance
+
+        if spent > 0:
+            self.daily_expenses += spent
+
         if facility_name == '가게 확장':
             self.draw_cafe_background()
+
         self.manager.money = self.money.balance
         self.last_manager_money = self.money.balance
         self.panel.refresh()
 
-     # 손님 시스템에서 변경된 돈을 메인 게임에 반영
+       # 손님 시스템에서 변경된 돈을 메인 게임에 반영
     def sync_customer_money(self, new_amount):
-        # 손님 시스템의 금액 변화 중 증가한 금액만 수익으로 반영
+
         earned = new_amount - self.last_manager_money
+
         if earned > 0:
             self.money.earn(earned)
+
+            # 오늘 판매 수익 누적
+            self.daily_sales += earned
+
         self.last_manager_money = new_amount
+
         if self.current_screen == 'game':
             self.panel.refresh()
 
@@ -455,29 +478,123 @@ class CafeApp:
         self.current_screen = 'game'
         self.panel.refresh()
 
-     # 음료 제조 완료 시 손님에게 음료 제공
+       # 음료 제조 완료 시 손님에게 음료 제공
     def complete_drink(self, drink_name, price):
 
-        # 손님 시스템에 제조 완료한 음료 전달
-        # 보상 금액은 손님 시스템에서 계산하므로 중복 지급하지 않음
         if self.manager:
             self.manager.serve_drink(drink_name)
-        self.return_to_game()
 
-        # 게임 진행 및 시간 관리
+        # 영업 마감 시간 확인
+        if self.game_minutes >= 18 * 60:
+            self.show_result()
+        else:
+            self.show_main()
+        # 일일 영업 정산 화면
+    def show_result(self):
+
+        self.current_screen = 'result'
+        self.clear_screen()
+
+        frame = tk.Frame(self.container, bg='#E6D2B6')
+        frame.pack(fill='both', expand=True)
+
+        # 정산 화면 제목
+        tk.Label(
+            frame,
+            text=f'{self.day}일차 영업 정산',
+            font=('맑은 고딕', 30, 'bold'),
+            bg='#E6D2B6',
+            fg='#6B4226'
+        ).pack(pady=(45, 10))
+
+        # 영업시간 표시
+        tk.Label(
+            frame,
+            text='06:00 ~ 18:00',
+            font=('맑은 고딕', 15),
+            bg='#E6D2B6'
+        ).pack()
+
+        # 오늘 순수익 계산
+        profit = self.daily_sales - self.daily_expenses
+
+        # 정산 항목
+        results = [
+            f'오늘 총매출 : {self.daily_sales:,}원',
+            f'업그레이드 지출 : {self.daily_expenses:,}원',
+            f'오늘 순수익 : {profit:,}원',
+            f'현재 보유 금액 : {self.money.balance:,}원'
+        ]
+
+        # 정산 결과 표시
+        for result in results:
+            tk.Label(
+                frame,
+                text=result,
+                font=('맑은 고딕', 20),
+                bg='#E6D2B6',
+                fg='#6B4226'
+            ).pack(pady=12)
+
+        # 다음 날 시작 버튼
+        tk.Button(
+            frame,
+            text='다음 날 시작',
+            font=('맑은 고딕', 16),
+            bg='#8B5A2B',
+            fg='white',
+            command=self.next_day
+        ).pack(pady=10)
+
+        # 게임 종료 버튼
+        tk.Button(
+            frame,
+            text='게임 종료',
+            font=('맑은 고딕', 16),
+            command=self.root.destroy
+        ).pack()
+
+    # 다음 날 영업 시작
+    def next_day(self):
+
+        # 영업 일차 증가
+        self.day += 1
+
+        # 오전 6시로 시간 초기화
+        self.game_minutes = 6 * 60
+        self.time_count = 0
+
+        # 일일 정산 데이터 초기화
+        self.daily_sales = 0
+        self.daily_expenses = 0
+
+        # 메인 화면으로 이동
+        self.show_main()
+
+
+
+
+     # 게임 진행 및 시간 관리
     def game_loop(self):
 
         # 영업 중 시간 흐름
         if self.current_screen in ('main', 'game', 'drink'):
             self.time_count += 1
 
-            if self.time_count >= 10:
+            if self.time_count >= 3:
                 self.time_count = 0
 
                 if self.game_minutes < 18 * 60:
                     self.game_minutes += 1
 
                 self.update_time_ui()
+
+            # 18시 영업 마감
+            if self.game_minutes >= 18 * 60:
+
+                # 음료 제조 중이 아니라면 정산 화면 이동
+                if self.current_screen != 'drink':
+                    self.show_result()
 
         # 기존 손님 시스템
         if self.current_screen == 'game' and self.manager:
