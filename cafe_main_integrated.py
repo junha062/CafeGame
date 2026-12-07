@@ -464,29 +464,29 @@ class CafeApp:
             self.manager.serve_drink(drink_name)
         self.return_to_game()
 
+        # 게임 진행 및 시간 관리
     def game_loop(self):
 
-    # 영업 중 시간 흐름
-     if self.current_screen in ('main', 'game', 'drink'):
-        self.time_count += 1
+        # 영업 중 시간 흐름
+        if self.current_screen in ('main', 'game', 'drink'):
+            self.time_count += 1
 
-        if self.time_count >= 10:
-            self.time_count = 0
+            if self.time_count >= 10:
+                self.time_count = 0
 
-            if self.game_minutes < 18 * 60:
-                self.game_minutes += 1
+                if self.game_minutes < 18 * 60:
+                    self.game_minutes += 1
 
-            self.update_time_ui()
+                self.update_time_ui()
 
-    # 기존 손님 시스템
-    if self.current_screen == 'game' and self.manager:
-        result = self.manager.update(list(DRINKS), dt=0.1)
+        # 기존 손님 시스템
+        if self.current_screen == 'game' and self.manager:
+            result = self.manager.update(list(DRINKS), dt=0.1)
 
-        if result and result.get('reason') == 'timeout':
-            print('주문 시간 초과:', result)
+            if result and result.get('reason') == 'timeout':
+                print('주문 시간 초과:', result)
 
-    self.root.after(100, self.game_loop)
-
+        self.root.after(100, self.game_loop)
 def main():
     root = tk.Tk()
     CafeApp(root)
