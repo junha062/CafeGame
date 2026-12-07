@@ -97,6 +97,12 @@ class CafeApp:
         self.current_screen = 'start'
         self.ordered_menu = None
         self.last_manager_money = 0
+        # 게임 내 날짜 및 시간 관리
+        self.day = 1
+        self.game_minutes = 6 * 60  # 오전 6시부터 시작
+        self.time_count = 0
+        self.time_label = None
+
         # 시작 화면, 주문 화면, 카페 배경 이미지 불러오기
         self.images = {
             #시작화면
@@ -152,6 +158,31 @@ class CafeApp:
         self.show_start()
         self.root.after(100, self.game_loop)
 
+     # 날짜 및 시간 UI 생성
+    def create_time_ui(self, parent):
+        self.time_label = tk.Label(
+            parent,
+            bg='#FFF8EE',
+            fg='#6B4226',
+            font=('맑은 고딕', 16, 'bold'),
+            width=10,
+            relief='solid',
+            bd=1
+        )
+
+        self.time_label.place(x=880, y=15, anchor='ne')
+        self.update_time_ui()
+
+    # 날짜 및 시간 UI 갱신
+    def update_time_ui(self):
+        hour = self.game_minutes // 60
+        minute = self.game_minutes % 60
+
+        if self.time_label is not None:
+            if self.time_label.winfo_exists():
+                self.time_label.config(
+                    text=f'{self.day}일차\n{hour:02d}:{minute:02d}'
+                )
     # 기존 화면의 위젯 삭제 및 초기화
     def clear_screen(self):
         for widget in self.container.winfo_children():
@@ -242,6 +273,8 @@ class CafeApp:
 
         # 0.5초 후 손님 이동 시작
         self.root.after(500, self.move_customer)
+        #날짜 및 시간 표시
+        self.create_time_ui(self.main_frame)
 
 
     # 메인 화면에서 손님 이동 및 걷기 애니메이션
@@ -362,6 +395,9 @@ class CafeApp:
         tk.Label(self.game_frame, text='손님의 주문 말풍선을 클릭하세요',
                  bg='#FFF8EE', font=('맑은 고딕', 11)).place(x=615, y=60)
 
+        # 날짜 및 시간 표시
+        self.create_time_ui(self.game_frame)
+    
     # 카페 확장 레벨에 따라 배경 이미지 변경
     def draw_cafe_background(self):
         if not hasattr(self, 'canvas') or not self.canvas.winfo_exists():
@@ -428,15 +464,28 @@ class CafeApp:
             self.manager.serve_drink(drink_name)
         self.return_to_game()
 
-    # 게임 진행 상황 및 손님 주문 시간 업데이트
     def game_loop(self):
-        if self.current_screen == 'game' and self.manager:
-            # 업그레이드 창이 열려도 타이머는 진행합니다.
-            result = self.manager.update(list(DRINKS), dt=0.1)
-            if result and result.get('reason') == 'timeout':
-                print('주문 시간 초과:', result)
-        self.root.after(100, self.game_loop)
 
+    # 영업 중 시간 흐름
+     if self.current_screen in ('main', 'game', 'drink'):
+        self.time_count += 1
+
+        if self.time_count >= 10:
+            self.time_count = 0
+
+            if self.game_minutes < 18 * 60:
+                self.game_minutes += 1
+
+            self.update_time_ui()
+
+    # 기존 손님 시스템
+    if self.current_screen == 'game' and self.manager:
+        result = self.manager.update(list(DRINKS), dt=0.1)
+
+        if result and result.get('reason') == 'timeout':
+            print('주문 시간 초과:', result)
+
+    self.root.after(100, self.game_loop)
 
 def main():
     root = tk.Tk()
