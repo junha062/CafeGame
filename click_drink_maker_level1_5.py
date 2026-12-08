@@ -17,9 +17,8 @@ from pathlib import Path
 # 설치: pip install pillow
 # --------------------------------------------------
 
-ASSET_DIR = Path(__file__).resolve().parent
-IMAGE_SIZE = (1100, 614)
-
+ASSET_DIR = Path(__file__).resolve().parent / "images" / "ui"
+IMAGE_SIZE = (880, 420)
 
 # --------------------------------------------------
 # 메뉴 및 레시피
@@ -190,7 +189,6 @@ class ClickDrinkMaker:
         self.completed = False
         self.pearl_extra_var = tk.BooleanVar(value=False)
 
-        self.root.title("카페 음료 제조")
         self.root.configure(bg="#4b2b1c")
 
         self.images = {}
@@ -349,11 +347,11 @@ class ClickDrinkMaker:
         stage = self.shop_level
 
         image_candidates = {
-            1: ["make1.png", "make1.webp"],
-            2: ["make2.png", "make2.webp"],
-            3: ["make3.png", "make3.webp"],
-            4: ["make4.webp", "make4.png"],
-            5: ["make5.webp", "make5.png"],
+            1: ["make1.PNG"],
+            2: ["make2.PNG"],
+            3: ["make3.PNG"],
+            4: ["make4.PNG"],
+            5: ["make5.PNG"],
         }
 
         image_path = self.find_image_file(
@@ -392,7 +390,7 @@ class ClickDrinkMaker:
             raise
 
         recipe_path = self.find_image_file(
-            ["recipe.webp", "recipe.png"]
+            ["recipe.png"]
         )
 
         try:
@@ -631,7 +629,7 @@ class ClickDrinkMaker:
 
         win.title("메뉴 레시피 북")
         win.configure(bg="#3b2418")
-        win.transient(self.root)
+        win.transient(self.root.winfo_toplevel())
 
         tk.Label(
             win,

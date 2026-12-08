@@ -1,5 +1,6 @@
 import copy
 import tkinter as tk
+from click_drink_maker_level1_5 import DRINK_RECIPES
 
 # 설정값
 START_MONEY = 0         # 시작 자금
@@ -16,16 +17,26 @@ TABLE_DESC = {
 }
 TABLE_SEATS = {1: 0, 2: 2, 3: 4, 4: 8, 5: 12}
 
-# 배경 이미지 목록 (cafe_main_integrated의 backgrounds 순서와 동일)
+# 가게 확장 단계별 주문 화면 배경
 BACKGROUND_PATHS = [
-    "images/background/배경.png",
-    "images/background/배경이미지2.png",
-    "images/background/배경이미지3.png",
+    "images/background/order1.png",
+    "images/background/order2.png",
+    "images/background/order3.png",
+    "images/background/order4.png",
+    "images/background/order5.png",
 ]
-# 가게 확장 레벨(1~5)에 따른 배경 번호(0~2): 배경 이미지가 3장이라 Lv.2와 Lv.4에서 배경이 바뀜
-# 배경 이미지를 늘리면 BACKGROUND_PATHS에 추가하고 이 표의 번호만 고치면 됨
-EXPANSION_BG_INDEX = {1: 0, 2: 1, 3: 1, 4: 2, 5: 2}
-EXPANSION_BACKGROUNDS = {lv: BACKGROUND_PATHS[i] for lv, i in EXPANSION_BG_INDEX.items()}
+
+EXPANSION_BG_INDEX = {
+    1: 0,
+    2: 1,
+    3: 2,
+    4: 3,
+    5: 4
+}
+EXPANSION_BACKGROUNDS = {
+       lv: BACKGROUND_PATHS[i]
+       for lv, i in EXPANSION_BG_INDEX.items()
+}
 
 # 메뉴 설정 (커피머신 레벨별 해금)
 #  - level: 해금되는 커피머신 레벨, price: 판매 가격, ingredients: 재료
@@ -96,55 +107,16 @@ def apply_menu_unlocks(machine_level: int):
 
 
 def _link_other_parts():
-    try:
-        import drink_main_fixed
-        live = drink_main_fixed.DRINKS
-    except Exception:
-        print("[upgrade] drink_main_fixed를 찾지 못해 메뉴 가격/해금 연결은 건너뜁니다")
-        return
-    ingredients = getattr(drink_main_fixed, "INGREDIENTS", None)
+    # 새로운 음료 제조 시스템의 메뉴 정보 연결
+    _link["all"] = {
+        name: {
+            **info,
+            "unlock_level": info["level"]
+        }
+        for name, info in DRINK_RECIPES.items()
+    }
 
-    # 1) 메뉴 설정 적용: 없는 메뉴는 추가, 있는 메뉴는 해금 레벨(+가격)만 맞춤
-    for name, spec in MENU_SPEC.items():
-        if name not in live:
-            live[name] = {"ingredients": list(spec["ingredients"]), "price": spec["price"]}
-        elif SYNC_SPEC_PRICES:
-            live[name]["price"] = spec["price"]
-        live[name].setdefault("unlock_level", spec["level"])
-        if ingredients is not None:
-            for ing in live[name]["ingredients"]:
-                if ing not in ingredients:
-                    ingredients.append(ing)
-    for name, level in OTHER_UNLOCK_LEVELS.items():
-        if name in live:
-            live[name].setdefault("unlock_level", level)
-
-    _link["drinks"] = live
-    _link["all"] = copy.deepcopy(dict(live))
-    _link["ingredients"] = ingredients
-    _link["all_ingredients"] = list(ingredients) if ingredients is not None else []
-
-    # 2) 손님 보상 = 메뉴 판매 가격
-    try:
-        import customer
-        if _link["orig_reward"] is None:
-            _link["orig_reward"] = customer.Customer.get_reward_amount
-        orig = _link["orig_reward"]
-
-        def reward_by_menu(self):
-            # 서빙한 시간과 상관없이 메뉴 가격이 보상 (보너스 타임 2배는 손님 파트가 곱함)
-            # 정산 기록용으로 메뉴 이름도 기억해 둠
-            if self.patience <= 0:
-                return 0
-            name = self.order.menu_name
-            _link["last_menu"] = name
-            price = menu_price(name)
-            return price if price > 0 else orig(self)   # 가격 정보가 없는 메뉴만 기존 방식
-
-        customer.Customer.get_reward_amount = reward_by_menu
-    except Exception:
-        print("[upgrade] customer를 찾지 못해 손님 보상 연결은 건너뜁니다")
-
+    _link["drinks"] = None
 
 _link_other_parts()
 
@@ -396,7 +368,7 @@ class Upgrade:
 
 
 # UI
-BAR_HEIGHT, SHOP_HEIGHT, COLUMNS = 90, 260, 3
+BAR_HEIGHT, SHOP_HEIGHT, COLUMNS = 90, 320, 3
 BG, SHOP_BG, CARD_BG = "#3b2a20", "#f6ead7", "#fffaf0"
 FG, ACCENT, DARK, FONT = "#fff4e0", "#f2b45a", "#2b1a10", "맑은 고딕"
 
@@ -456,7 +428,7 @@ class UpgradePanel(tk.Frame):
             pips.pack(anchor="w", padx=8)
             effect.pack(anchor="w", padx=8)
             hint.pack(anchor="w", padx=8)
-            btn.pack(fill=tk.X, padx=8, pady=(4, 8))
+            btn.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(4, 8))
             self.cards[name] = {"pips": pips, "effect": effect, "hint": hint, "btn": btn}
 
     def toggle_shop(self):

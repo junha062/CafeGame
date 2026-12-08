@@ -5,8 +5,13 @@ import tkinter as tk
 from PIL import Image, ImageTk ,ImageSequence 
 
 #조원들이 작성한 기능 불러오기
-from customer import CustomerManager, load_transparent_image  
-from drink_main_fixed import DrinkMakingScreen, DRINKS          
+from customer import (
+    CustomerManager,
+    load_transparent_image,
+    load_button_image,
+    get_unlocked_menus
+)  
+from click_drink_maker_level1_5 import ClickDrinkMaker      
 from upgrade import Money, Upgrade, UpgradePanel
 
 #현재 파이썬 파일이 저장된 폴더 경로 및 게임 화면 크기 설정
@@ -94,6 +99,8 @@ class CafeApp:
         
         # 손님 관리 객체 및 게임 진행 상태 초기화
         self.manager = None
+        self.saved_combo = 0
+        self.saved_bonus_time = 0.0
         self.current_screen = 'start'
         self.ordered_menu = None
         self.last_manager_money = 0
@@ -377,23 +384,39 @@ class CafeApp:
         # 손님 시스템에서 사용하는 카운터 영역 생성
         self.canvas.create_rectangle(0, 380, WIDTH, 510, fill='#8B5A2B', outline='', tags='counter_rect')
         
+                # 제조하러 가기 버튼 이미지 불러오기
+        self.make_btn_image = load_button_image(
+            os.path.join(BASE_DIR, 'images', 'background', 'makebutton.PNG'),
+            size=(180, 58)
+        )
+
         # 손님 관리 객체 생성 및 주문, 돈 관리 기능 연결
         self.manager = CustomerManager(
             canvas=self.canvas,
-            bg_images=[None, None, None],  # 배경은 cafe_main에서 한 번만 그림
+            bg_images=[None, None, None],
             customer_images=self.customer_images,
-            on_bubble_click_callback=self.open_drink_screen,
+            on_make_click_callback=self.open_drink_screen,
             on_money_change_callback=self.sync_customer_money,
-            cust_pos=(260, 275), bubble_offset=(185, -80),
+            cust_pos=(260, 228),
+            bubble_offset=(185, -105),
+            make_btn_image=self.make_btn_image,
+            make_btn_pos=(685, 380)
         )
 
 
         # 손님 시스템과 메인 게임의 돈 정보 동기화
         self.manager.money = self.money.balance
         self.last_manager_money = self.money.balance
-        
+
+        # 이전 손님의 콤보 및 보너스 상태 복원
+        self.manager.combo = self.saved_combo
+        self.manager.bonus_time_left = self.saved_bonus_time
+        self.manager.draw_bonus_banner()
+                
          # 첫 번째 손님 생성
-        self.manager.spawn_customer(list(DRINKS))
+        self.manager.spawn_customer(
+            get_unlocked_menus(self.upgrade.machine_level())
+)
         
         # 돈 및 업그레이드 관리 패널 생성
         self.panel = UpgradePanel(self.game_frame, self.money, self.upgrade,
@@ -401,7 +424,7 @@ class CafeApp:
         self.panel.refresh()
         
         # 주문 안내 문구 표시
-        tk.Label(self.game_frame, text='손님의 주문 말풍선을 클릭하세요',
+        tk.Label(self.game_frame, text='제조하러 가기 버튼을 클릭하세요',
                  bg='#FFF8EE', font=('맑은 고딕', 11)).place(x=615, y=60)
 
         # 날짜 및 시간 표시
@@ -445,7 +468,7 @@ class CafeApp:
         earned = new_amount - self.last_manager_money
 
         if earned > 0:
-            self.money.earn(earned)
+            self.money.earn(earned, menu=self.manager.current_customer.order.menu_name)
 
             # 오늘 판매 수익 누적
             self.daily_sales += earned
@@ -455,21 +478,25 @@ class CafeApp:
         if self.current_screen == 'game':
             self.panel.refresh()
 
-    # 손님의 주문 말풍선 클릭 시 음료 제조 화면으로 이동
+        # 제조 버튼 클릭 시 음료 제조 화면으로 이동
     def open_drink_screen(self, menu_name):
         if self.current_screen != 'game':
             return
+
         self.ordered_menu = menu_name
         self.current_screen = 'drink'
         self.game_frame.pack_forget()
-        frame = tk.Frame(self.container, bg='#F5E6D3')
-        frame.pack(fill='both', expand=True)
-        tk.Label(frame, text=f'손님 주문: {menu_name}', bg='#FFF8EE',
-                 font=('맑은 고딕', 14, 'bold')).pack(pady=(12, 0))
-        self.drink_frame = frame
-        self.drink_screen = DrinkMakingScreen(frame, on_back=self.return_to_game,
-                                              on_complete=self.complete_drink)
-        self.drink_screen.pack(fill='both', expand=True)
+
+        self.drink_frame = tk.Frame(self.container)
+        self.drink_frame.pack(fill='both', expand=True)
+
+        self.drink_screen = ClickDrinkMaker(
+            self.drink_frame,
+            shop_level=self.upgrade.machine_level(),
+            order=menu_name,
+            on_back=self.return_to_game,
+            on_complete=self.complete_drink
+        )
 
      # 음료 제조 화면에서 메인 게임 화면으로 복귀
     def return_to_game(self):
@@ -483,6 +510,10 @@ class CafeApp:
 
         if self.manager:
             self.manager.serve_drink(drink_name)
+
+            # 콤보 및 보너스 상태 저장
+            self.saved_combo = self.manager.combo
+            self.saved_bonus_time = self.manager.bonus_time_left
 
         # 영업 마감 시간 확인
         if self.game_minutes >= 18 * 60:
@@ -598,10 +629,21 @@ class CafeApp:
 
         # 기존 손님 시스템
         if self.current_screen == 'game' and self.manager:
-            result = self.manager.update(list(DRINKS), dt=0.1)
+            result = self.manager.update(
+                  get_unlocked_menus(self.upgrade.machine_level()),
+                  dt=0.1
+            )
 
             if result and result.get('reason') == 'timeout':
-                print('주문 시간 초과:', result)
+                # 주문 실패 시 콤보 및 보너스 초기화
+                self.saved_combo = 0
+                self.saved_bonus_time = 0.0
+                self.manager.combo = 0
+                self.manager.bonus_time_left = 0.0
+
+                # 1초 후 메인 화면으로 이동
+                self.current_screen = 'reaction'
+                self.root.after(1000, self.show_main)
 
         self.root.after(100, self.game_loop)
 def main():
