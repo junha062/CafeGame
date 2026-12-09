@@ -84,7 +84,7 @@ class CafeApp:
     # 게임 초기 설정 및 필요한 객체 생성
     def __init__(self, root):
         self.root = root                      
-        root.title('카페 운영 게임')
+        root.title('오늘의 카페')
         root.geometry(f'{WIDTH}x{HEIGHT}')
         root.resizable(False, False)
         # 돈 관리 및 업그레이드 객체 생성
