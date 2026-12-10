@@ -521,18 +521,7 @@ class CafeApp:
 
     # 손님 시스템에서 변경된 돈을 메인 게임에 반영
     def sync_customer_money(self, new_amount):
-
-        earned = new_amount - self.last_manager_money
-
-        if earned > 0:
-            self.money.earn(earned, menu=self.manager.current_customer.order.menu_name)
-
-            # 오늘 판매 수익 누적
-            self.daily_sales += earned
-
-        self.last_manager_money = new_amount
-
-        if self.current_screen == 'game':
+        if self.current_screen == 'game' and hasattr(self, 'panel') and self.panel.winfo_exists():
             self.panel.refresh()
 
     # 제조 버튼 클릭 시 음료 제조 화면으로 이동
@@ -547,12 +536,18 @@ class CafeApp:
         self.drink_frame = tk.Frame(self.container)
         self.drink_frame.pack(fill='both', expand=True)
 
+        is_bonus = bool(
+            (self.manager and self.manager.is_bonus_time)
+            or self.saved_bonus_time > 0
+        )
+
         self.drink_screen = ClickDrinkMaker(
             self.drink_frame,
             shop_level=self.upgrade.machine_level(),
             order=menu_name,
             on_back=self.return_to_game,
-            on_complete=self.complete_drink
+            on_complete=self.complete_drink,
+            is_bonus_time=is_bonus
         )
 
         # 음료 제조 화면에서도 영업 시간 및 타이머 표시
@@ -573,11 +568,35 @@ class CafeApp:
         self.patience_label = None
 
         if self.manager:
-            self.manager.serve_drink(drink_name)
+            was_bonus = bool(self.manager.is_bonus_time or self.saved_bonus_time > 0)
+            served_menu = (
+                self.manager.current_customer.order.menu_name
+                if self.manager.current_customer else drink_name
+            )
+            result = self.manager.serve_drink(drink_name)
+
+            if result and result.get("success"):
+                base_amt = int(result.get("base_reward", 0))
+                bonus_amt = 500 if (was_bonus or result.get("bonus_add", 0) > 0) else 0
+                final_earned = base_amt + bonus_amt
+
+                already_added = int(result.get("earned", 0))
+                diff = final_earned - already_added
+                if diff != 0:
+                    self.manager.money += diff
+
+                if final_earned > 0:
+                    self.money.sell(served_menu, final_earned, bonus=bonus_amt)
+                    self.daily_sales += final_earned
+
+            self.last_manager_money = self.money.balance
 
             # 콤보 및 보너스 상태 저장
             self.saved_combo = self.manager.combo
             self.saved_bonus_time = self.manager.bonus_time_left
+
+            if hasattr(self, 'panel') and self.panel.winfo_exists():
+                self.panel.refresh()
 
         # 영업 마감 시간 확인
         if self.game_minutes >= 18 * 60:

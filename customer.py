@@ -42,6 +42,7 @@ MENU_PRICES = {
 }
 
 PEARL_EXTRA_PRICE = 1000
+BONUS_TIME_REWARD_ADD = 500
 
 
 def get_unlocked_menus(level=1):
@@ -118,7 +119,6 @@ def load_button_image(file_path, size=(180, 58), white_threshold=238):
     width, height = img.size
     pixels = img.load()
 
-    # 외곽에서 연결된 흰색 배경만 투명 처리 (버튼 내부 밝은 하이라이트 보호)
     visited = set()
     stack = []
 
@@ -156,7 +156,6 @@ def load_button_image(file_path, size=(180, 58), white_threshold=238):
         if y + 1 < height:
             stack.append((x, y + 1))
 
-    # 남은 잔여 흰색 테두리 픽셀 정리
     for y in range(height):
         for x in range(width):
             r, g, b, a = pixels[x, y]
@@ -198,7 +197,7 @@ class Customer:
 
         self.max_patience = max_patience
         self.patience = max_patience
-        self.status = "waiting"  # waiting / reacting / success / fail
+        self.status = "waiting"
         self.reaction_text = ""
         self.reaction_is_good = True
 
@@ -215,7 +214,7 @@ class Customer:
         return self.patience / self.max_patience
 
     def get_reward_amount(self):
-        """시간 초과 시 0원, 제한 시간 내 서빙 시 해당 메뉴 가격 반환"""
+        """시간 초과 시 0원, 제한 시간 내 서빙 시 해당 메뉴 원가 반환"""
         if self.patience <= 0.0:
             return 0
         return get_menu_price(self.order.menu_name)
@@ -254,7 +253,6 @@ class CustomerManager:
         self.cafe_level = 1
         self.bg_item_id = None
 
-        # 보유 자금 관리
         self.money = 0
 
         self.current_customer = None
@@ -295,7 +293,6 @@ class CustomerManager:
         self.draw_background()
 
     def draw_make_button(self):
-        """오른쪽 아래 '제조하러 가기' 버튼 렌더링 (말풍선 클릭 이동 대신 이 버튼만 사용)"""
         for bid in self.make_btn_ids:
             self.canvas.delete(bid)
         self.make_btn_ids.clear()
@@ -350,7 +347,7 @@ class CustomerManager:
         bg = self.canvas.create_rectangle(235, 10, 685, 46, fill="#FF6B00", outline="#FFE600", width=2)
         txt = self.canvas.create_text(
             460, 28,
-            text=f"🔥 BONUS TIME ({self.bonus_time_left:.1f}초) 수익 2배!",
+            text=f"🔥 BONUS TIME ({self.bonus_time_left:.1f}초) 수익 +{BONUS_TIME_REWARD_ADD:,}원!",
             font=("맑은 고딕", 11, "bold"), fill="white"
         )
         self.bonus_banner_ids.extend([bg, txt])
@@ -369,7 +366,6 @@ class CustomerManager:
         if not self.current_customer:
             return
 
-        # 1. 손님 캐릭터
         if self.current_customer.image:
             c_id = self.canvas.create_image(self.cust_x, self.cust_y, image=self.current_customer.image)
             self.ui_ids.append(c_id)
@@ -460,15 +456,15 @@ class CustomerManager:
         if is_correct:
             self.combo += 1
             reward = self.current_customer.get_reward_amount()
-            multiplier = 2 if self.is_bonus_time else 1
-            earned = reward * multiplier
+            bonus_add = BONUS_TIME_REWARD_ADD if self.is_bonus_time else 0
+            earned = reward + bonus_add
 
             if self.combo >= 3 and not self.is_bonus_time:
                 self.activate_bonus_time(duration=10.0)
 
             self.add_money(earned)
 
-            bonus_tag = " (🔥보너스 2배!)" if multiplier == 2 else ""
+            bonus_tag = f" (🔥보너스 +{bonus_add:,}원!)" if bonus_add > 0 else ""
             self.current_customer.status = "reacting"
             self.current_customer.reaction_is_good = True
             self.current_customer.reaction_text = (
@@ -480,10 +476,12 @@ class CustomerManager:
             result = {
                 "success": True,
                 "menu": player_drink,
+                "base_reward": reward,
+                "bonus_add": bonus_add,
                 "earned": earned,
                 "total_money": self.money,
                 "combo": self.combo,
-                "bonus_time": self.is_bonus_time
+                "bonus_time": self.is_bonus_time,
             }
         else:
             self.combo = 0
@@ -492,7 +490,15 @@ class CustomerManager:
             self.current_customer.reaction_text = "제가 시킨 건 이게 아닌데요! 😠\n(0원)"
             self.reaction_timer = 1.0
 
-            result = {"success": False, "reason": "wrong_drink", "earned": 0, "combo": 0, "bonus_time": False}
+            result = {
+                "success": False,
+                "reason": "wrong_drink",
+                "base_reward": 0,
+                "bonus_add": 0,
+                "earned": 0,
+                "combo": 0,
+                "bonus_time": False,
+            }
 
         self.draw_customer_ui()
         self.draw_make_button()
@@ -522,7 +528,15 @@ class CustomerManager:
                 self.reaction_timer = 1.0
                 self.draw_customer_ui()
                 self.draw_make_button()
-                return {"success": False, "reason": "timeout", "earned": 0, "combo": 0, "bonus_time": False}
+                return {
+                    "success": False,
+                    "reason": "timeout",
+                    "base_reward": 0,
+                    "bonus_add": 0,
+                    "earned": 0,
+                    "combo": 0,
+                    "bonus_time": False,
+                }
             else:
                 self.update_timer_ui()
                 return None
@@ -533,9 +547,6 @@ class CustomerManager:
             return None
 
 
-# =========================================================
-# 4. 메인 실행부 (단독 테스트용)
-# =========================================================
 if __name__ == "__main__":
     root = tk.Tk()
     root.title("카페 타이쿤 - 손님 및 주문 시스템")
@@ -568,14 +579,12 @@ if __name__ == "__main__":
         size=(180, 58),
     )
 
-    # [화면 1] 카운터 화면
     counter_frame = tk.Frame(root)
     counter_frame.pack(fill="both", expand=True)
 
     canvas = tk.Canvas(counter_frame, width=800, height=500, bg="#F5E6D3")
     canvas.pack()
 
-    # 화면 위쪽 보유 자금 표시 UI
     money_label = tk.Label(
         counter_frame,
         text="💰 보유 자금: 0원",
@@ -601,12 +610,10 @@ if __name__ == "__main__":
         test_machine_level.set(next_lv)
         manager.set_cafe_level(next_lv)
         lv_btn.config(text=f"머신 Lv.{next_lv}")
-        print(f"[테스트] 머신 Lv.{next_lv} 해금 누적 메뉴:", get_unlocked_menus(next_lv))
 
     lv_btn = tk.Button(counter_frame, text="머신 Lv.1", font=("맑은 고딕", 9, "bold"), command=cycle_machine_level)
     lv_btn.place(x=705, y=10)
 
-    # [화면 2] 음료 제조 화면
     make_frame = tk.Frame(root, bg="#FFF8EE")
 
     make_money_label = tk.Label(
@@ -647,7 +654,7 @@ if __name__ == "__main__":
 
     def go_to_make_screen(menu_name):
         current_ordered_menu.set(menu_name)
-        make_sub_label.config(text=f"손님 주문 내역: [ {menu_name} ]\n(담당3의 음료 제조 화면이 들어올 자리)")
+        make_sub_label.config(text=f"손님 주문 내역: [ {menu_name} ]")
         counter_frame.pack_forget()
         make_frame.pack(fill="both", expand=True)
 
@@ -655,9 +662,7 @@ if __name__ == "__main__":
         made_drink = current_ordered_menu.get()
         make_frame.pack_forget()
         counter_frame.pack(fill="both", expand=True)
-
-        result = manager.serve_drink(made_drink)
-        print("4번(돈 관리) 담당자에게 전달할 결과:", result)
+        manager.serve_drink(made_drink)
 
     tk.Button(
         make_frame, text="제조 완성", font=("맑은 고딕", 15, "bold"),
@@ -693,7 +698,6 @@ if __name__ == "__main__":
         if timeout_res:
             make_frame.pack_forget()
             counter_frame.pack(fill="both", expand=True)
-            print("시간 초과 실패:", timeout_res)
 
         root.after(100, game_loop)
 

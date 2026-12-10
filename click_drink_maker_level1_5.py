@@ -1,4 +1,3 @@
-
 import tkinter as tk
 from tkinter import ttk, messagebox
 from PIL import Image, ImageTk
@@ -19,6 +18,7 @@ from pathlib import Path
 
 ASSET_DIR = Path(__file__).resolve().parent / "images" / "ui"
 IMAGE_SIZE = (880, 420)
+BONUS_TIME_REWARD_ADD = 500
 
 # --------------------------------------------------
 # 메뉴 및 레시피
@@ -175,7 +175,7 @@ RECIPE_AREA = (1220, 165, 1365, 310)
 class ClickDrinkMaker:
 
     def __init__(self, root, shop_level=1, order=None,
-                 on_back=None, on_complete=None):
+                 on_back=None, on_complete=None, is_bonus_time=False):
 
         self.root = root
         self.shop_level = max(1, min(5, int(shop_level)))
@@ -183,6 +183,7 @@ class ClickDrinkMaker:
         self.order = order
         self.on_back = on_back
         self.on_complete = on_complete
+        self.is_bonus_time = bool(is_bonus_time)
 
         self.selected_ingredients = []
 
@@ -656,18 +657,16 @@ class ClickDrinkMaker:
         self.completed = True
 
         name = self.selected_drink
-
-        price = DRINK_RECIPES[name]["price"]
-
-        if name == "밀크티" and self.pearl_extra_var.get():
-
-            price += 1000
+        base_price = DRINK_RECIPES[name]["price"]
+        pearl_add = 1000 if (name == "밀크티" and self.pearl_extra_var.get()) else 0
+        bonus_add = BONUS_TIME_REWARD_ADD if self.is_bonus_time else 0
+        total_price = base_price + pearl_add + bonus_add
 
         win = tk.Toplevel(self.root)
 
         win.title("제조 완료")
         win.configure(bg="#fff0c4")
-        win.geometry("420x240")
+        win.geometry("430x270" if bonus_add > 0 else "430x235")
         win.transient(self.root)
 
         tk.Label(
@@ -676,27 +675,22 @@ class ClickDrinkMaker:
             font=("맑은 고딕", 19, "bold"),
             bg="#fff0c4",
             fg="#57351d"
-        ).pack(pady=(28, 8))
+        ).pack(pady=(22, 6))
 
-        if name == "밀크티" and self.pearl_extra_var.get():
-
-            price_text = "밀크티 6,000원 + 펄 추가 1,000원"
-
-        else:
-
-            price_text = f"판매 금액: {price:,}원"
-
-        tk.Label(
-            win,
-            text=price_text,
-            font=("맑은 고딕", 11),
-            bg="#fff0c4",
-            fg="#57351d"
-        ).pack(pady=5)
+        if bonus_add > 0:
+            tk.Label(
+                win,
+                text="🔥 보너스 타임 적용! +500원 추가 지급",
+                font=("맑은 고딕", 12, "bold"),
+                bg="#ffe082",
+                fg="#b83b00",
+                padx=10,
+                pady=4
+            ).pack(pady=(2, 6))
 
         tk.Label(
             win,
-            text=f"총 판매 금액: {price:,}원",
+            text=f"총 판매 금액: {total_price:,}원",
             font=("맑은 고딕", 13, "bold"),
             bg="#fff0c4",
             fg="#57351d"
@@ -710,7 +704,7 @@ class ClickDrinkMaker:
             fg="#57351d",
             width=18,
             height=2,
-            command=lambda: self.finish(win, name, price)
+            command=lambda: self.finish(win, name, total_price)
         ).pack(pady=14)
 
     # --------------------------------------------------

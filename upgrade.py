@@ -5,17 +5,7 @@ from click_drink_maker_level1_5 import DRINK_RECIPES
 # 설정값
 START_MONEY = 0         # 시작 자금
 BREW_TIME_BASE = 10.0   # 커피머신 Lv.1 기준 음료 제조 시간(초)
-BASE_CAPACITY = 2       # 카운터 기본 수용 손님 수 (좌석 수는 별도로 더해짐)
-
-# 테이블 레벨별 구성 / 좌석 수
-TABLE_DESC = {
-    1: "테이블 없음",
-    2: "테이블+의자 (구형)",
-    3: "테이블 확장+4인 의자 (디자인 강화)",
-    4: "4인 테이블 2개",
-    5: "4인 테이블+소파",
-}
-TABLE_SEATS = {1: 0, 2: 2, 3: 4, 4: 8, 5: 12}
+BASE_CAPACITY = 2       # 카운터 기본 수용 손님 수
 
 # 가게 확장 단계별 주문 화면 배경
 BACKGROUND_PATHS = [
@@ -34,8 +24,8 @@ EXPANSION_BG_INDEX = {
     5: 4
 }
 EXPANSION_BACKGROUNDS = {
-       lv: BACKGROUND_PATHS[i]
-       for lv, i in EXPANSION_BG_INDEX.items()
+    lv: BACKGROUND_PATHS[i]
+    for lv, i in EXPANSION_BG_INDEX.items()
 }
 
 # 메뉴 설정 (커피머신 레벨별 해금)
@@ -58,9 +48,10 @@ MENU_SPEC = {
 # 위 표에 없는 기존 메뉴의 해금 레벨 (가격은 메뉴 파트 값 그대로)
 OTHER_UNLOCK_LEVELS = {"초코라떼": 2}
 
-_link = {"drinks": None, "all": {}, "ingredients": None, "all_ingredients": [],
-         "last_menu": None, "orig_reward": None}
-
+_link = {
+    "drinks": None, "all": {}, "ingredients": None, "all_ingredients": [],
+    "last_menu": None, "orig_reward": None
+}
 
 
 def _menu_info(name: str) -> dict:
@@ -118,6 +109,7 @@ def _link_other_parts():
 
     _link["drinks"] = None
 
+
 _link_other_parts()
 
 
@@ -132,8 +124,10 @@ def _machine_effect(lv: int) -> str:
 
 
 def _menus_available_at(machine_level: int) -> list:
-    return [n for n, info in _link["all"].items()
-            if info.get("unlock_level") is None or info["unlock_level"] <= machine_level]
+    return [
+        n for n, info in _link["all"].items()
+        if info.get("unlock_level") is None or info["unlock_level"] <= machine_level
+    ]
 
 
 # icon/desc: 화면 표시, start_level: 시작 레벨, max_level: 최대 레벨,
@@ -143,11 +137,6 @@ FACILITIES = {
         "icon": "☕", "desc": "머신을 업그레이드해 새 메뉴를 열고 더 빨리 만들어요",
         "start_level": 1, "max_level": 5, "costs": [1500, 3000, 6000, 12000],
         "effect": _machine_effect,
-    },
-    "테이블": {
-        "icon": "🪑", "desc": "테이블과 의자를 늘려 더 많은 손님을 받아요",
-        "start_level": 1, "max_level": 5, "costs": [1000, 2500, 5000, 9000],
-        "effect": lambda lv: f"{TABLE_DESC[lv]} ({TABLE_SEATS[lv]}석)",
     },
     "가게 확장": {
         "icon": "🏪", "desc": "가게를 넓혀 더 크고 근사한 카페로 키워요",
@@ -272,7 +261,7 @@ class Money:
 
 # 업그레이드 로직
 class Upgrade:
-    # 시설(커피머신, 테이블, 가게 확장) 구매·업그레이드와 효과 계산
+    # 시설(커피머신, 가게 확장) 구매·업그레이드와 효과 계산
     def __init__(self):
         self.facility_levels = {name: info["start_level"] for name, info in FACILITIES.items()}
         apply_menu_unlocks(self.machine_level())
@@ -341,15 +330,6 @@ class Upgrade:
         # 메뉴 목록을 넘기면 해금된 것만 남겨서 반환
         return [n for n in names if self.is_menu_unlocked(n)]
 
-    def table_level(self) -> int:      # 테이블: 좌석/가구 배치 단계
-        return self.facility_levels["테이블"]
-
-    def seats(self) -> int:            # 테이블: 앉을 수 있는 좌석 수
-        return TABLE_SEATS[self.table_level()]
-
-    def max_customers(self) -> int:    # 테이블: 카운터 + 좌석 수
-        return BASE_CAPACITY + self.seats()
-
     def store_level(self) -> int:      # 가게 확장 실제 레벨 (1~5)
         return self.facility_levels["가게 확장"]
 
@@ -368,7 +348,7 @@ class Upgrade:
 
 
 # UI
-BAR_HEIGHT, SHOP_HEIGHT, COLUMNS = 90, 320, 3
+BAR_HEIGHT, SHOP_HEIGHT, COLUMNS = 90, 320, 2
 BG, SHOP_BG, CARD_BG = "#3b2a20", "#f6ead7", "#fffaf0"
 FG, ACCENT, DARK, FONT = "#fff4e0", "#f2b45a", "#2b1a10", "맑은 고딕"
 
@@ -380,8 +360,8 @@ def _label(parent, bg, fg, size, bold=False, **kw):
 class UpgradePanel(tk.Frame):
     # 화면 하단 상태바(보유 자금 + 업그레이드 버튼). 버튼을 누르면 상태바 위로 상점이 열림.
     # place()로 배치하므로 부모 창이 pack/grid 중 무엇을 쓰든 충돌하지 않음.
-    # on_change(name): 업그레이드 구매 시 호출. 메인 화면에서 brew_time(), max_customers(),
-    #                  unlocked_menus(), table_level(), background_path() 등을 다시 읽어 반영
+    # on_change(name): 업그레이드 구매 시 호출. 메인 화면에서 brew_time(),
+    #                  unlocked_menus(), background_path() 등을 다시 읽어 반영
     def __init__(self, parent, money: Money, upgrade: Upgrade, on_change=None):
         super().__init__(parent, bg=BG)
         self.money, self.upgrade, self.on_change = money, upgrade, on_change
@@ -452,7 +432,7 @@ class UpgradePanel(tk.Frame):
             if name == "커피머신" and menus_unlocked_at(lv):   # 메뉴 해금 안내
                 msg += "\n🔓 신메뉴 해금: " + ", ".join(menus_unlocked_at(lv))
             self.show_message(msg)
-            if self.on_change:   # 메인 화면이 제조 시간/수용 손님/메뉴/배경 등을 다시 읽도록 알림
+            if self.on_change:   # 메인 화면이 제조 시간/메뉴/배경 등을 다시 읽도록 알림
                 self.on_change(name)
         self.refresh()
 
@@ -514,7 +494,7 @@ if __name__ == "__main__":   # 직접 실행했을 때만 단독 확인용 (impo
     money, upgrade = Money(5000), Upgrade()
 
     def on_change(name):
-        print(f"[{name}] 변경: 제조 {upgrade.brew_time()}초 / 최대 손님 {upgrade.max_customers()}명 / "
+        print(f"[{name}] 변경: 제조 {upgrade.brew_time()}초 / "
               f"메뉴 {upgrade.unlocked_menus()} / 배경 {upgrade.background_path()}")
 
     panel = UpgradePanel(root, money, upgrade, on_change)
