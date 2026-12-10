@@ -99,9 +99,34 @@ class CafeApp:
 
         # 배경음악 설정 및 반복 재생
         pygame.mixer.init()
-        pygame.mixer.music.load(os.path.join(BASE_DIR, 'sounds', 'bgm.mp3'))
-        pygame.mixer.music.set_volume(0.3)
-        pygame.mixer.music.play(-1)
+        bgm_path = os.path.join(BASE_DIR, 'sounds', 'back.mp3')
+        if os.path.exists(bgm_path):
+            pygame.mixer.music.load(bgm_path)
+            pygame.mixer.music.set_volume(0.3)
+            pygame.mixer.music.play(-1)
+
+        # 클릭 효과음(click.mp3) 및 코인 효과음(coin.mp3) 불러오기
+        self.click_sound = None
+        click_path = os.path.join(BASE_DIR, 'sounds', 'click.mp3')
+        if os.path.exists(click_path):
+            try:
+                self.click_sound = pygame.mixer.Sound(click_path)
+                self.click_sound.set_volume(0.6)
+            except Exception as e:
+                print(f"[클릭 효과음 로드 실패] {click_path}: {e}")
+        else:
+            print(f"[클릭 효과음 없음] {click_path}")
+
+        self.coin_sound = None
+        coin_path = os.path.join(BASE_DIR, 'sounds', 'coin.mp3')
+        if os.path.exists(coin_path):
+            try:
+                self.coin_sound = pygame.mixer.Sound(coin_path)
+                self.coin_sound.set_volume(0.6)
+            except Exception as e:
+                print(f"[코인 효과음 로드 실패] {coin_path}: {e}")
+        else:
+            print(f"[코인 효과음 없음] {coin_path}")
 
         # 손님 관리 객체 및 게임 진행 상태 초기화
         self.manager = None
@@ -175,6 +200,32 @@ class CafeApp:
         # 시작 화면 표시 및 게임 업데이트 예약
         self.show_start()
         self.root.after(100, self.game_loop)
+
+    # 클릭 효과음 재생
+    def play_click(self):
+        if self.click_sound is not None:
+            try:
+                self.click_sound.play()
+            except Exception:
+                pass
+
+    # 코인 효과음 재생
+    def play_coin(self):
+        if self.coin_sound is not None:
+            try:
+                self.coin_sound.play()
+            except Exception:
+                pass
+
+    # 게임 시작 버튼 클릭 처리
+    def handle_start_click(self):
+        self.play_click()
+        self.show_main()
+
+    # 게임 종료 버튼 클릭 처리
+    def handle_exit_click(self):
+        self.play_click()
+        self.root.after(120, self.root.destroy)
 
     # 날짜 및 시간 UI 생성
     def create_time_ui(self, parent):
@@ -286,9 +337,9 @@ class CafeApp:
                                 image=self.images['exit_button'],
                                 tags='exit_button')
         canvas.tag_bind('start_button', '<Button-1>',
-                        lambda event: self.show_main())
+                        lambda event: self.handle_start_click())
         canvas.tag_bind('exit_button', '<Button-1>',
-                        lambda event: self.root.destroy())
+                        lambda event: self.handle_exit_click())
 
     # 메인 화면 구성
     def show_main(self):
@@ -529,6 +580,9 @@ class CafeApp:
         if self.current_screen != 'game':
             return
 
+        # 제조하러 가기 버튼 클릭 효과음 재생
+        self.play_click()
+
         self.ordered_menu = menu_name
         self.current_screen = 'drink'
         self.game_frame.pack_forget()
@@ -566,6 +620,8 @@ class CafeApp:
     # 음료 제조 완료 시 손님에게 음료 제공
     def complete_drink(self, drink_name, price):
         self.patience_label = None
+        # 제조 완료 팝업에서 '제조 완료' 버튼 클릭 시 코인 효과음 재생
+        self.play_coin()
 
         if self.manager:
             was_bonus = bool(self.manager.is_bonus_time or self.saved_bonus_time > 0)
