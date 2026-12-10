@@ -99,7 +99,7 @@ class CafeApp:
 
         # 배경음악 설정 및 반복 재생
         pygame.mixer.init()
-        bgm_path = os.path.join(BASE_DIR, 'sounds', 'bgm.mp3')
+        bgm_path = os.path.join(BASE_DIR, 'sounds', 'back.mp3')
         if os.path.exists(bgm_path):
             pygame.mixer.music.load(bgm_path)
             pygame.mixer.music.set_volume(0.3)
