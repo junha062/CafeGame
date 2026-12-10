@@ -1,4 +1,6 @@
 import copy
+from pathlib import Path
+import pygame
 import tkinter as tk
 from click_drink_maker_level1_5 import DRINK_RECIPES
 
@@ -29,23 +31,18 @@ EXPANSION_BACKGROUNDS = {
 }
 
 # 메뉴 설정 (커피머신 레벨별 해금)
-#  - level: 해금되는 커피머신 레벨, price: 판매 가격, ingredients: 재료
-#  - 메뉴 파트(drink_main_fixed.DRINKS)에 이미 있는 메뉴는 재료를 그대로 두고
-#    해금 레벨만 붙이고, SYNC_SPEC_PRICES가 True면 가격만 이 값으로 맞춤
-#  - DRINKS에 없는 메뉴는 불러오는 시점에 메모리에서만 추가함 (메뉴 파트 파일은 수정하지 않음)
 SYNC_SPEC_PRICES = True
 MENU_SPEC = {
     "에스프레소": {"level": 1, "price": 1000, "ingredients": ["에스프레소"]},
-    "아메리카노": {"level": 1, "price": 2000, "ingredients": ["에스프레소", "물"]},                 # hot
-    "아이스아메리카노": {"level": 1, "price": 2000, "ingredients": ["에스프레소", "물", "얼음"]},   # ice
+    "아메리카노": {"level": 1, "price": 2000, "ingredients": ["에스프레소", "물"]},
+    "아이스아메리카노": {"level": 1, "price": 2000, "ingredients": ["에스프레소", "물", "얼음"]},
     "카페라떼": {"level": 2, "price": 3000, "ingredients": ["에스프레소", "우유"]},
     "바닐라라떼": {"level": 2, "price": 3500, "ingredients": ["에스프레소", "우유", "바닐라시럽"]},
     "에이드": {"level": 3, "price": 4000, "ingredients": ["탄산수", "과일시럽", "얼음"]},
     "스무디": {"level": 4, "price": 5000, "ingredients": ["우유", "과일시럽", "얼음"]},
     "밀크티": {"level": 5, "price": 6000, "ingredients": ["홍차", "우유"]},
-    "펄밀크티": {"level": 5, "price": 7000, "ingredients": ["홍차", "우유", "펄"]},               # 밀크티 + 펄 1000원
+    "펄밀크티": {"level": 5, "price": 7000, "ingredients": ["홍차", "우유", "펄"]},
 }
-# 위 표에 없는 기존 메뉴의 해금 레벨 (가격은 메뉴 파트 값 그대로)
 OTHER_UNLOCK_LEVELS = {"초코라떼": 2}
 
 _link = {
@@ -59,23 +56,18 @@ def _menu_info(name: str) -> dict:
 
 
 def menu_price(name: str) -> int:
-    # 메뉴 판매 가격 (메뉴 파트의 값)
     return _menu_info(name).get("price", 0)
 
 
 def menu_unlock_level(name: str):
-    # 메뉴가 해금되는 커피머신 레벨 (정해져 있지 않으면 None = 처음부터 해금)
     return _menu_info(name).get("unlock_level")
 
 
 def menus_unlocked_at(machine_level: int):
-    # 해당 머신 레벨에서 새로 해금되는 메뉴 목록
     return [n for n, info in _link["all"].items() if info.get("unlock_level") == machine_level]
 
 
 def apply_menu_unlocks(machine_level: int):
-    # 머신 레벨에 맞게 DRINKS 안의 메뉴를 해금된 것만 남김 (같은 dict 객체를 그대로 수정)
-    # 통합 파일이 list(DRINKS)로 주문 메뉴를 정하고 제조 화면 버튼도 DRINKS로 만들기 때문
     live = _link["drinks"]
     if live is None:
         return
@@ -84,12 +76,11 @@ def apply_menu_unlocks(machine_level: int):
         level = info.get("unlock_level")
         if level is None or level <= machine_level:
             allowed[name] = info
-    if not allowed:   # 해금된 메뉴가 하나도 없으면 주문이 멈추지 않도록 전체 유지
+    if not allowed:
         allowed = dict(_link["all"])
     live.clear()
     live.update(allowed)
 
-    # 제조 화면의 재료 버튼도 해금된 메뉴에 필요한 것만 남김
     ing = _link["ingredients"]
     if ing is not None:
         needed = {i for info in allowed.values() for i in info["ingredients"]}
@@ -98,7 +89,6 @@ def apply_menu_unlocks(machine_level: int):
 
 
 def _link_other_parts():
-    # 새로운 음료 제조 시스템의 메뉴 정보 연결
     _link["all"] = {
         name: {
             **info,
@@ -106,16 +96,13 @@ def _link_other_parts():
         }
         for name, info in DRINK_RECIPES.items()
     }
-
     _link["drinks"] = None
 
 
 _link_other_parts()
 
 
-# 업그레이드 시설
 def brew_time_for(level: int) -> float:
-    # 머신 레벨별 제조 시간: 레벨당 10%씩 단축 (최소 10%)
     return round(BREW_TIME_BASE * max(1 - 0.1 * (level - 1), 0.1), 2)
 
 
@@ -130,8 +117,6 @@ def _menus_available_at(machine_level: int) -> list:
     ]
 
 
-# icon/desc: 화면 표시, start_level: 시작 레벨, max_level: 최대 레벨,
-# costs: 레벨업 비용 리스트 (costs[0]은 start_level에서 다음 레벨로 올리는 비용), effect(lv): 효과 문구
 FACILITIES = {
     "커피머신": {
         "icon": "☕", "desc": "머신을 업그레이드해 새 메뉴를 열고 더 빨리 만들어요",
@@ -146,15 +131,13 @@ FACILITIES = {
 }
 
 
-# 돈 관리 / 정산 기록
 class Ledger:
-    # 한 기간(전체 or 하루)의 수익/지출 기록
     def __init__(self):
-        self.revenue = 0        # 매출 합계 (실제로 받은 금액)
-        self.combo_bonus = 0    # 매출 중 보너스 타임 등으로 메뉴 가격보다 더 받은 금액
-        self.expense = 0        # 지출 합계
-        self.sales = {}         # {메뉴: {"count": 판매 수, "total": 받은 금액}}
-        self.expenses = {}      # {지출 사유: 금액}
+        self.revenue = 0
+        self.combo_bonus = 0
+        self.expense = 0
+        self.sales = {}
+        self.expenses = {}
 
     @property
     def profit(self) -> int:
@@ -166,7 +149,6 @@ class Ledger:
 
     @property
     def top_menu(self):
-        # 가장 많이 팔린 메뉴 (없으면 None)
         if not self.sales:
             return None
         return max(self.sales.items(), key=lambda kv: (kv[1]["count"], kv[1]["total"]))[0]
@@ -183,11 +165,10 @@ class Ledger:
         self.expense += cost
 
     def to_dict(self) -> dict:
-        # 정산 화면에서 바로 쓸 수 있는 형태
         return {
             "revenue": self.revenue,
             "combo_bonus": self.combo_bonus,
-            "base_revenue": self.revenue - self.combo_bonus,   # 보너스 제외 순수 메뉴 매출
+            "base_revenue": self.revenue - self.combo_bonus,
             "expense": self.expense,
             "profit": self.profit,
             "sold_count": self.sold_count,
@@ -198,30 +179,26 @@ class Ledger:
 
 
 class Money:
-    # 재화 관리: 보유 자금 + 전체/하루 수익·지출 기록 (정산 화면용)
     def __init__(self, start_money: int = START_MONEY):
-        self.balance = start_money   # 보유 자금
-        self.total = Ledger()        # 게임 전체 누적
-        self.day = Ledger()          # 오늘 하루 (end_day()로 마감 후 초기화)
+        self.balance = start_money
+        self.total = Ledger()
+        self.day = Ledger()
         self.day_number = 1
 
     @property
-    def revenue(self) -> int:        # 누적 매출
+    def revenue(self) -> int:
         return self.total.revenue
 
     def can_afford(self, cost: int) -> bool:
         return self.balance >= cost
 
     def sell(self, menu: str, amount: int, bonus: int = 0) -> int:
-        # 음료 판매 기록. amount는 플레이어에게 실제로 들어간 금액 그대로 넘길 것
-        # bonus는 amount 중 메뉴 가격보다 더 받은 금액 (모르면 생략)
         self.balance += amount
         self.total.add_sale(menu, amount, bonus)
         self.day.add_sale(menu, amount, bonus)
         return amount
 
     def earn(self, amount: int, menu: str = None):
-        # 통합 파일은 earn(금액)만 호출함. 메뉴 이름은 직전에 계산된 손님 보상에서 가져옴
         if amount <= 0:
             return
         if menu is None:
@@ -231,7 +208,6 @@ class Money:
         self.sell(menu, amount, bonus)
 
     def spend(self, cost: int, reason: str = "기타") -> bool:
-        # 업그레이드 등에 필요한 금액 차감. 돈이 부족하면 False
         if cost < 0 or not self.can_afford(cost):
             return False
         self.balance -= cost
@@ -239,7 +215,6 @@ class Money:
         self.day.add_expense(reason, cost)
         return True
 
-    # 정산 화면용
     def day_summary(self) -> dict:
         d = self.day.to_dict()
         d["day"] = self.day_number
@@ -252,22 +227,18 @@ class Money:
         return d
 
     def end_day(self) -> dict:
-        # 하루 마감: 오늘 정산 정보를 반환하고 다음 날로 넘어감 (정산 화면에서 이 값을 표시)
         summary = self.day_summary()
         self.day = Ledger()
         self.day_number += 1
         return summary
 
 
-# 업그레이드 로직
 class Upgrade:
-    # 시설(커피머신, 가게 확장) 구매·업그레이드와 효과 계산
     def __init__(self):
         self.facility_levels = {name: info["start_level"] for name, info in FACILITIES.items()}
         apply_menu_unlocks(self.machine_level())
 
     def upgrade_cost(self, name: str):
-        # 다음 레벨 비용. 최대 레벨이면 None
         info, cur = FACILITIES[name], self.facility_levels[name]
         if cur >= info["max_level"]:
             return None
@@ -278,7 +249,6 @@ class Upgrade:
         return cost is not None and money.can_afford(cost)
 
     def buy_upgrade(self, name: str, money: Money) -> bool:
-        # 구매 성공 시 Money에서 비용을 차감(지출 기록 포함)하고 레벨 +1
         if name not in FACILITIES or not self.can_upgrade(name, money):
             return False
         next_lv = self.facility_levels[name] + 1
@@ -286,7 +256,7 @@ class Upgrade:
             return False
         self.facility_levels[name] = next_lv
         if name == "커피머신":
-            apply_menu_unlocks(next_lv)   # 새로 해금된 메뉴를 주문/제조 화면에 반영
+            apply_menu_unlocks(next_lv)
         return True
 
     def affordable_count(self, money: Money) -> int:
@@ -297,7 +267,6 @@ class Upgrade:
         return FACILITIES[name]["effect"](lv)
 
     def next_hint(self, name: str) -> str:
-        # 카드에 보여줄 다음 레벨 보너스 안내 (메뉴 해금 / 배경 변경)
         nxt = self.facility_levels[name] + 1
         if nxt > FACILITIES[name]["max_level"]:
             return ""
@@ -309,41 +278,37 @@ class Upgrade:
         return ""
 
     def summary(self) -> dict:
-        # 정산 화면 등에서 현재 시설 상태를 표시할 때 사용
         return {name: self.facility_levels[name] for name in FACILITIES}
 
-    # ----- 업그레이드 효과 (다른 파트에서 가져다 사용) -----
     def machine_level(self) -> int:
         return self.facility_levels["커피머신"]
 
-    def brew_time(self) -> float:      # 커피머신: 음료 제조 파트에서 사용
+    def brew_time(self) -> float:
         return brew_time_for(self.machine_level())
 
     def is_menu_unlocked(self, menu: str) -> bool:
         level = menu_unlock_level(menu)
         return level is None or level <= self.machine_level()
 
-    def unlocked_menus(self) -> list:  # 커피머신: 현재 주문 가능한 메뉴 이름 목록
+    def unlocked_menus(self) -> list:
         return [n for n in _link["all"] if self.is_menu_unlocked(n)]
 
     def filter_unlocked(self, names) -> list:
-        # 메뉴 목록을 넘기면 해금된 것만 남겨서 반환
         return [n for n in names if self.is_menu_unlocked(n)]
 
-    def store_level(self) -> int:      # 가게 확장 실제 레벨 (1~5)
+    def store_level(self) -> int:
         return self.facility_levels["가게 확장"]
 
     def expansion_level(self) -> int:
-        # 통합 파일의 배경 코드가 min(expansion_level(), 2)를 배경 번호로 쓰기 때문에 배경 번호(0~2)를 반환
         return EXPANSION_BG_INDEX[self.store_level()]
 
-    def background_index(self) -> int:  # 배경 번호 0~2 (BACKGROUND_PATHS / backgrounds 리스트의 인덱스)
+    def background_index(self) -> int:
         return self.expansion_level()
 
-    def cafe_level(self) -> int:        # 배경 레벨 1~3 (manager.set_cafe_level(level)에 그대로 전달 가능)
+    def cafe_level(self) -> int:
         return self.background_index() + 1
 
-    def background_path(self) -> str:   # 가게 확장 단계에 맞는 배경 이미지 경로
+    def background_path(self) -> str:
         return BACKGROUND_PATHS[self.background_index()]
 
 
@@ -358,13 +323,10 @@ def _label(parent, bg, fg, size, bold=False, **kw):
 
 
 class UpgradePanel(tk.Frame):
-    # 화면 하단 상태바(보유 자금 + 업그레이드 버튼). 버튼을 누르면 상태바 위로 상점이 열림.
-    # place()로 배치하므로 부모 창이 pack/grid 중 무엇을 쓰든 충돌하지 않음.
-    # on_change(name): 업그레이드 구매 시 호출. 메인 화면에서 brew_time(),
-    #                  unlocked_menus(), background_path() 등을 다시 읽어 반영
-    def __init__(self, parent, money: Money, upgrade: Upgrade, on_change=None):
+    def __init__(self, parent, money: Money, upgrade: Upgrade, on_change=None, on_click=None):
         super().__init__(parent, bg=BG)
-        self.money, self.upgrade, self.on_change = money, upgrade, on_change
+        self.money, self.upgrade, self.on_change, self.on_click = money, upgrade, on_change, on_click
+        self._click_sound = None
         self.shop_open, self._msg_job = False, None
         self.place(relx=0, rely=1.0, anchor="sw", relwidth=1.0, height=BAR_HEIGHT)
         self._build_bar()
@@ -372,13 +334,29 @@ class UpgradePanel(tk.Frame):
         self.refresh()
         self.lift()
 
+    def _play_click_sfx(self):
+        if callable(self.on_click):
+            self.on_click()
+            return
+        try:
+            if not pygame.mixer.get_init():
+                pygame.mixer.init()
+            if self._click_sound is None:
+                snd_path = Path(__file__).resolve().parent / "sounds" / "click.mp3"
+                if snd_path.exists():
+                    self._click_sound = pygame.mixer.Sound(str(snd_path))
+                    self._click_sound.set_volume(0.6)
+            if self._click_sound is not None:
+                self._click_sound.play()
+        except Exception:
+            pass
+
     def _build_bar(self):
         self.money_label = _label(self, BG, ACCENT, 18, True)
         self.money_label.pack(side=tk.LEFT, padx=20)
         self.toggle_btn = tk.Button(self, font=(FONT, 13, "bold"), width=16,
                                     relief=tk.RAISED, bd=4, command=self.toggle_shop)
         self.toggle_btn.pack(side=tk.RIGHT, padx=16, pady=14, fill=tk.Y)
-        # 알림 메시지(구매 완료 등)가 뜨는 가운데 영역
         self.msg_label = _label(self, BG, ACCENT, 12, True, wraplength=360, justify="center")
         self.msg_label.pack(side=tk.LEFT, expand=True, fill=tk.BOTH)
 
@@ -412,6 +390,7 @@ class UpgradePanel(tk.Frame):
             self.cards[name] = {"pips": pips, "effect": effect, "hint": hint, "btn": btn}
 
     def toggle_shop(self):
+        self._play_click_sfx()
         self.close_shop() if self.shop_open else self.open_shop()
 
     def open_shop(self):
@@ -426,13 +405,14 @@ class UpgradePanel(tk.Frame):
         self.refresh()
 
     def _on_buy(self, name):
+        self._play_click_sfx()
         if self.upgrade.buy_upgrade(name, self.money):
             lv = self.upgrade.facility_levels[name]
             msg = f"{name} Lv.{lv} 업그레이드 완료!\n{self.upgrade.effect_text(name)}"
-            if name == "커피머신" and menus_unlocked_at(lv):   # 메뉴 해금 안내
+            if name == "커피머신" and menus_unlocked_at(lv):
                 msg += "\n🔓 신메뉴 해금: " + ", ".join(menus_unlocked_at(lv))
             self.show_message(msg)
-            if self.on_change:   # 메인 화면이 제조 시간/메뉴/배경 등을 다시 읽도록 알림
+            if self.on_change:
                 self.on_change(name)
         self.refresh()
 
@@ -440,7 +420,7 @@ class UpgradePanel(tk.Frame):
         self._msg_job = None
         try:
             self.msg_label.config(text="")
-        except tk.TclError:   # 화면 전환으로 패널이 이미 사라진 경우
+        except tk.TclError:
             pass
 
     def show_message(self, text: str, ms: int = 3000):
@@ -450,7 +430,6 @@ class UpgradePanel(tk.Frame):
         self._msg_job = self.after(ms, self._clear_message)
 
     def destroy(self):
-        # 예약된 메시지 지우기 작업이 남아 있으면 취소 (show_game이 화면을 다시 만들 때 오류 방지)
         if self._msg_job is not None:
             try:
                 self.after_cancel(self._msg_job)
@@ -460,10 +439,9 @@ class UpgradePanel(tk.Frame):
         super().destroy()
 
     def refresh(self):
-        # 돈/업그레이드 상태가 바뀔 때마다 호출
         up, money = self.upgrade, self.money
         self.money_label.config(text=f"💰 {money.balance:,}원")
-        n = up.affordable_count(money)   # 살 수 있는 업그레이드가 있으면 개수 표시
+        n = up.affordable_count(money)
         if self.shop_open:
             self.toggle_btn.config(text="▼ 닫기", bg="#8a6f5a", fg="white")
         elif n > 0:
@@ -487,7 +465,7 @@ class UpgradePanel(tk.Frame):
                                     bg="#d9cbb8", fg="#6b5646", disabledforeground="#6b5646")
 
 
-if __name__ == "__main__":   # 직접 실행했을 때만 단독 확인용 (import 시에는 실행되지 않음)
+if __name__ == "__main__":
     root = tk.Tk()
     root.title("업그레이드 UI")
     root.geometry("900x640")
@@ -499,7 +477,7 @@ if __name__ == "__main__":   # 직접 실행했을 때만 단독 확인용 (impo
 
     panel = UpgradePanel(root, money, upgrade, on_change)
 
-    def test_sell():   # 테스트: 판매 2400원(보너스 400원 포함)을 기록
+    def test_sell():
         money.sell("테스트음료", 2400, bonus=400)
         panel.refresh()
         print(f"오늘 정산: {money.day_summary()}")

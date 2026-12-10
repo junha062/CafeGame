@@ -99,7 +99,7 @@ class CafeApp:
 
         # 배경음악 설정 및 반복 재생
         pygame.mixer.init()
-        bgm_path = os.path.join(BASE_DIR, 'sounds', 'back.mp3')
+        bgm_path = os.path.join(BASE_DIR, 'sounds', 'bgm.mp3')
         if os.path.exists(bgm_path):
             pygame.mixer.music.load(bgm_path)
             pygame.mixer.music.set_volume(0.3)
@@ -531,8 +531,13 @@ class CafeApp:
         )
 
         # 돈 및 업그레이드 관리 패널 생성
-        self.panel = UpgradePanel(self.game_frame, self.money, self.upgrade,
-                                  on_change=self.on_upgrade)
+        self.panel = UpgradePanel(
+            self.game_frame,
+            self.money,
+            self.upgrade,
+            on_change=self.on_upgrade,
+            on_click=self.play_click
+        )
         self.panel.refresh()
 
         # 날짜 및 시간 표시
@@ -556,6 +561,8 @@ class CafeApp:
 
     # 업그레이드 실행 후 화면 및 돈 정보 갱신
     def on_upgrade(self, facility_name):
+        # 업그레이드 시 클릭 효과음 재생
+        self.play_click()
 
         # 업그레이드 지출 기록
         spent = self.last_manager_money - self.money.balance
